@@ -18,7 +18,7 @@ router = APIRouter(prefix="/generators", tags=["generators"])
 
 _db = None
 _uploads_dir = None
-GEMINI_API_KEY = os.environ.get("EMERGENT_LLM_KEY")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 FAL_KEY = os.environ.get("FAL_KEY")
 
 if FAL_KEY:
@@ -114,7 +114,7 @@ Platform: {req.platform} | Tone: {req.tone} | Language: {req.language} | Hook: {
 Output a professional, conversion-optimized script."""
 
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        from llm_shim import LlmChat, UserMessage
         chat = LlmChat(api_key=GEMINI_API_KEY, session_id=f"script-{uuid.uuid4().hex[:8]}", system_message=system)
         chat.with_model("gemini", "gemini-2.0-flash")
         response = await chat.send_message(UserMessage(text=f"Generate a {req.duration} {req.platform} ad script for: {req.product_description or 'a trending consumer product'}"))
@@ -233,7 +233,7 @@ async def generate_storyboard(req: StoryboardRequest, request: Request):
     has_ref_image = bool(req.character_image_url)
 
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        from llm_shim import LlmChat, UserMessage
 
         # Gemini generates prompts that describe clothes, environment, framing — keeping character consistent
         system_msg = f"""You are a storyboard director. Break this script into exactly {req.num_panels} visual panels.

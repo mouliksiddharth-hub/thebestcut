@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
-from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+from llm_shim import LlmChat, UserMessage, ImageContent
 import razorpay
 
 ROOT_DIR = Path(__file__).parent
@@ -42,7 +42,9 @@ RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET')
 razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 
 # LLM key for image analysis
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+# Kept for backward compatibility within this file & agency_routes init signature
+EMERGENT_LLM_KEY = GEMINI_API_KEY
 
 # Create the main app
 app = FastAPI(title="TheBestCut API", version="1.0.0")
