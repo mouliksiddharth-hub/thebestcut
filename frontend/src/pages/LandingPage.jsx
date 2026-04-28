@@ -795,7 +795,7 @@ export default function LandingPage() {
             </div>
           </FadeIn>
 
-          <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20">
+          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20">
             <FadeIn delay={0.3}>
               <button onClick={() => user ? navigate("/agency") : login()}
                 className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors"
