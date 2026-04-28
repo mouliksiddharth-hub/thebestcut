@@ -736,7 +736,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── BUILT FOR SCALE (AGENCY MODE) ─── */}
-      <section id="agency" className="pt-10 pb-12 relative overflow-hidden bg-[#141414]">
+      <section id="agency" className="pt-10 pb-12 relative overflow-hidden bg-[#141414] min-h-[600px]">
         <div className="absolute inset-0">
           <div className="opacity-50">
             <Marquee speed={25} gradient={false} className="mb-3">
@@ -795,14 +795,16 @@ export default function LandingPage() {
             </div>
           </FadeIn>
 
-          <FadeIn delay={0.3}>
-            <button onClick={() => user ? navigate("/agency") : login()}
-              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors mt-6"
-              data-testid="agency-cta"
-              style={{ letterSpacing: "-0.4px" }}>
-              Explore Agency Mode <ArrowRight className="w-4 h-4" />
-            </button>
-          </FadeIn>
+          <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20">
+            <FadeIn delay={0.3}>
+              <button onClick={() => user ? navigate("/agency") : login()}
+                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors"
+                data-testid="agency-cta"
+                style={{ letterSpacing: "-0.4px" }}>
+                Explore Agency Mode <ArrowRight className="w-4 h-4" />
+              </button>
+            </FadeIn>
+          </div>
         </div>
       </section>
 
