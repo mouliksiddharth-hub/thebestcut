@@ -4,43 +4,73 @@
 AI-powered video ad template platform with Agency Mode, modular pipeline, and AI generation tools.
 
 ## Architecture
-- **Frontend**: React.js + Tailwind CSS + Framer Motion + Shadcn/UI
+- **Frontend**: React 19 + Tailwind + Framer Motion + Shadcn/UI + craco
 - **Backend**: FastAPI + MongoDB (Motor async)
-- **Auth**: Google OAuth (Emergent-managed)
-- **AI**: Gemini 2.5 Flash (scripts via Emergent Integrations), fal.ai Flux (images)
+- **Auth**: Google OAuth (Emergent-managed) — session cookies
+- **AI Text**: Google Gemini 2.5 Flash via direct `google-genai` SDK (own API key, retry-hardened shim at `llm_shim.py`)
+- **AI Images**: fal.ai — `fal-ai/flux/dev` (realism), `fal-ai/flux-pro` (hyperreal), `fal-ai/flux-pro/kontext/max` + `…/multi` (consistent storyboards), `openai/gpt-image-2/edit` (moodboard, label text preservation)
+- **Payments**: Razorpay live (`rzp_live_RmG4fDz7A8vOyO`)
+- **Notifications**: Slack webhook (replaced all Resend email)
 
-## What's Been Implemented
+## What's Been Implemented (latest session — Apr 2026)
 
-### Landing Page — invideo.io white theme
-- Mega-menu nav, VideoText hero, horizontal template carousel, ROI calculator
-- Templates: UGC With/Without Product (video), Script/Character/Storyboard generators (unlocked), locked agency templates
+### Migrated off Emergent infra
+- Removed `emergentintegrations` entirely. Built `llm_shim.py` — drop-in `LlmChat`/`UserMessage`/`ImageContent` interface backed by `google-genai`, with exponential-backoff retry on 503/429/UNAVAILABLE.
+- Removed Resend (email) — `send_slack_notification()` replaces all email touchpoints.
+- All keys in `.env`: `GEMINI_API_KEY`, `FAL_KEY`, `RAZORPAY_KEY_ID/SECRET`, `SLACK_WEBHOOK_URL`.
 
-### Generators (NEW — Feb 2026)
-1. **Script Generator** (`/script-generator`) — 3 tabs (AI Script 50cr, AI Enhanced 100cr, Human Writer ₹1999). Gemini 2.5 Flash via emergentintegrations. Platform/tone/language/hook/viral tiles.
-2. **Character Generator** (`/character-generator`) — 2 tabs (Realism 200cr fal-ai/flux/dev, Hyperreal 300cr fal-ai/flux-pro). 4 parallel variations.
-3. **Storyboard Maker** (`/storyboard-maker`) — Gemini parses script → fal.ai generates panels. 3/5/8 panels (300/500/800cr).
+### Storyboard pipeline — full overhaul
+- **Step 1 — Configure** (free): script + character ref + scene ref + (optional) moodboard generation from a base product image.
+- **Step 2 — Parse + Approve** (free): `POST /api/generators/storyboard/parse` returns a **Character Bible** JSON + per-panel prompts (3–10 panels, user-selected or Gemini auto-detected). User reviews/edits.
+- **Step 3 — Generate** (100cr/panel, ×2 with two-pass): `POST /api/generators/storyboard/generate-from-prompts` injects bible prefix into every panel, uses **shared seed**, multi-reference Kontext when both character+scene images are present.
+- **Step 4 — Reroll** (100cr): `POST /api/generators/storyboard/reroll-panel` re-renders a single panel.
+- **Moodboard**: `POST /api/generators/storyboard/moodboard` uses fal `openai/gpt-image-2/edit` with strong text-preservation prompting for product labels.
+- **Two-pass refinement**: optional flag re-renders every panel anchored to panel #1 (style/grade lock).
 
-### Agency Mode — Complete
-- 6-stage pipeline, stage locking, approval gates, per-file feedback, unlock/revert
+Consistency layers shipped:
+- P0 ✅ Character Bible JSON locked into every panel prompt
+- P1 ✅ Shared seed across all panels
+- P2 ✅ Two-pass style transfer pass (optional, 2× cost)
+- P3 ✅ scene_image_url (multi-ref Kontext for environment lock)
+- P4 ✅ Per-panel reroll endpoint
 
-### Dashboard & Media Library — Complete
-- Delete with React modals, credits display
+### Character generator — revamp
+- Same prompt × **4 unique seeds** (no more 4 different prompts).
+- New **Framing** dropdown — Headshot / Studio / Cinematic / Lifestyle (clear simple names).
+- Returns each variation with its seed for downstream re-use.
 
-## Credit System
-- All generators require credits, no free usage
-- Script: 50/100 credits | Character: 200/300 | Storyboard: 300/500/800
-- Credits refunded on generation failure
-- Admin emails bypass credit checks for video generation
+### Slack daily digest
+- `POST /api/admin/slack-summary` — manual trigger
+- `GET /api/admin/slack-summary/preview` — preview without posting
+- Background scheduler at startup posts automatically at **09:00 IST daily** (toggle via `DAILY_DIGEST_ENABLED`).
+- Metrics: scripts, characters, storyboards, moodboards, video renders (done/failed/total), new users, paid orders, revenue (₹).
 
-## Key Files
-- `/app/backend/generator_routes.py` — All 3 generator endpoints
-- `/app/frontend/src/pages/ScriptGenerator.jsx`
-- `/app/frontend/src/pages/CharacterGenerator.jsx`
-- `/app/frontend/src/pages/StoryboardMaker.jsx`
-- `/app/frontend/src/pages/LandingPage.jsx`
-- `/app/backend/server.py` — Templates data, video generation
+### Template renames
+- "UGC With Product" → **"Skincare Product Promo"**
+- "UGC Without Product" → **"Brand Awareness"**
+- Backend `/api/templates`, sample videos data, and landing page tile labels all updated. Internal `template_id` keys unchanged for back-compat.
+
+### Landing page UI
+- "Explore Agency Mode" CTA repositioned to the lower portion of the black "Built for Scale" band (`min-h-[860px] flex flex-col items-center justify-end pb-32`).
+
+## Verified end-to-end (smoke tests in `/app/tests/`)
+- ✅ Razorpay live keys (live order created, signature verified) — `tests/test_razorpay_keys.py`
+- ✅ Script generator (Gemini 2.5 Flash, retry hardened) — 50cr
+- ✅ Character generator (4 variations, framing=Lifestyle) — 200cr, all seeds unique
+- ✅ Storyboard parse → 6 panels with full Character Bible
+- ✅ Storyboard generate-from-prompts → all 6 panels OK with shared seed
+- ✅ Reroll panel #2 → fresh seed, 100cr
+- ✅ Moodboard via fal `openai/gpt-image-2/edit` → 100cr, label-preservation prompt
+- ✅ Slack digest — preview returns metrics JSON; live post returns `{posted: true}`
 
 ## Backlog
-- P1: Human Writer Razorpay integration (₹1999)
+- P1: Human Writer Razorpay flow (₹1999) — keys are now live, ready to wire
+- P1: Refactor `agency_routes.py` (still 125KB, monolithic)
 - P2: Phase 2 video templates, video expiry & share links
-- P3: Refactor agency_routes.py
+- P2: Reroll-many-panels-at-once UI (currently per-panel)
+- P3: Add referral credits program (e.g., invite → both get 100cr)
+
+## Operational notes
+- Daily digest posts at 09:00 IST. To disable: `DAILY_DIGEST_ENABLED=0` in `.env`.
+- Moodboard with `gpt-image-2` can take 60-120s — long enough that the Kubernetes preview proxy may 502 on first call. Direct backend calls (`localhost:8001`) work fine. Frontend should show a long-running loader (already implemented).
+- Razorpay live secret length validation: 24 chars. The earlier 41-char value had a duplicated substring.

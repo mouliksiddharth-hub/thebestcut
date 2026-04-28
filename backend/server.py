@@ -153,28 +153,28 @@ PRICING_PACKAGES = {
 SAMPLE_VIDEOS = [
     {
         "id": "sample_1",
-        "template": "UGC With Product",
+        "template": "Skincare Product Promo",
         "industry": "Skincare / D2C",
         "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
         "thumbnail_url": "https://images.unsplash.com/photo-1762535120786-76238d9eeb0d?w=400"
     },
     {
         "id": "sample_2",
-        "template": "UGC Without Product",
+        "template": "Brand Awareness",
         "industry": "Matrimonial / Platform",
         "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
         "thumbnail_url": "https://images.pexels.com/photos/8117901/pexels-photo-8117901.jpeg?w=400"
     },
     {
         "id": "sample_3",
-        "template": "UGC With Product",
+        "template": "Skincare Product Promo",
         "industry": "Consumer Electronics",
         "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
         "thumbnail_url": "https://images.unsplash.com/photo-1639426191907-ecbec8568bcb?w=400"
     },
     {
         "id": "sample_4",
-        "template": "UGC Without Product",
+        "template": "Brand Awareness",
         "industry": "SaaS / App",
         "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
         "thumbnail_url": "https://images.pexels.com/photos/8360497/pexels-photo-8360497.jpeg?w=400"
@@ -186,7 +186,7 @@ SAMPLE_VIDEOS = [
 TEMPLATES = [
     {
         "template_id": "ugc_with_product",
-        "name": "UGC With Product",
+        "name": "Skincare Product Promo",
         "description": "UGC-style video featuring a physical product on screen",
         "example_video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
         "example_thumbnail_url": "https://static.prod-images.emergentagent.com/jobs/364357a1-eb36-40e9-84ad-45366de1d4e3/images/0c4392e7fa4c6c422d215b1ac6aed365f9cde5f6145de8c71efafebc5eb78ac6.png",
@@ -196,7 +196,7 @@ TEMPLATES = [
     },
     {
         "template_id": "ugc_without_product",
-        "name": "UGC Without Product",
+        "name": "Brand Awareness",
         "description": "UGC-style video focused on the offer, emotion or message",
         "example_video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
         "example_thumbnail_url": "https://images.pexels.com/photos/13929970/pexels-photo-13929970.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
@@ -1131,6 +1131,136 @@ async def send_notification(request: Request):
     })
 
     return {"sent": True}
+
+
+# ============ ADMIN — DAILY SLACK DIGEST ============
+
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")  # optional; if set, required as ?token=
+
+def _ist_window_for_yesterday():
+    """Return (start_iso, end_iso) for IST 'yesterday' (00:00 → 24:00)."""
+    ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    start_ist = (ist_now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    end_ist   = start_ist + timedelta(days=1)
+    # Convert back to UTC ISO for Mongo string comparison (we store ISO UTC)
+    start_utc = start_ist - timedelta(hours=5, minutes=30)
+    end_utc   = end_ist   - timedelta(hours=5, minutes=30)
+    return start_utc.replace(tzinfo=timezone.utc).isoformat(), end_utc.replace(tzinfo=timezone.utc).isoformat()
+
+
+async def _daily_summary_payload():
+    start_iso, end_iso = _ist_window_for_yesterday()
+    rng = {"$gte": start_iso, "$lt": end_iso}
+
+    scripts   = await db.generated_scripts.count_documents({"created_at": rng})
+    chars     = await db.generated_characters.count_documents({"created_at": rng})
+    storyb    = await db.generated_storyboards.count_documents({"created_at": rng})
+    moodb     = await db.generated_moodboards.count_documents({"created_at": rng}) if "generated_moodboards" in await db.list_collection_names() else 0
+    new_users = await db.users.count_documents({"created_at": rng})
+    gens      = await db.generations.count_documents({"created_at": rng}) if "generations" in await db.list_collection_names() else 0
+    gens_done = await db.generations.count_documents({"created_at": rng, "status": "completed"}) if gens else 0
+    gens_fail = await db.generations.count_documents({"created_at": rng, "status": "failed"}) if gens else 0
+
+    # Revenue (paid Razorpay transactions)
+    revenue = 0
+    try:
+        async for t in db.payment_transactions.find({"paid_at": rng, "payment_status": "paid"}, {"_id": 0, "amount": 1}):
+            revenue += int(t.get("amount") or 0)
+    except Exception:
+        pass
+
+    paying = await db.payment_transactions.count_documents({"paid_at": rng, "payment_status": "paid"})
+
+    label = (datetime.fromisoformat(start_iso.replace("Z", "+00:00")) + timedelta(hours=5, minutes=30)).strftime("%a %d %b %Y")
+    return {
+        "label": label,
+        "metrics": {
+            "scripts": scripts, "characters": chars, "storyboards": storyb, "moodboards": moodb,
+            "video_renders_total": gens, "video_renders_done": gens_done, "video_renders_failed": gens_fail,
+            "new_users": new_users, "paid_orders": paying, "revenue_inr": revenue,
+        }
+    }
+
+
+def _digest_to_slack_blocks(d):
+    m = d["metrics"]
+    return [
+        {"type": "header", "text": {"type": "plain_text", "text": f"TheBestCut — Daily Digest · {d['label']}"}},
+        {"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*Scripts*\n{m['scripts']}"},
+            {"type": "mrkdwn", "text": f"*Characters*\n{m['characters']}"},
+            {"type": "mrkdwn", "text": f"*Storyboards*\n{m['storyboards']}"},
+            {"type": "mrkdwn", "text": f"*Moodboards*\n{m['moodboards']}"},
+        ]},
+        {"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*Video renders*\n{m['video_renders_done']} ✓ / {m['video_renders_failed']} ✗ ({m['video_renders_total']} total)"},
+            {"type": "mrkdwn", "text": f"*New users*\n{m['new_users']}"},
+            {"type": "mrkdwn", "text": f"*Paid orders*\n{m['paid_orders']}"},
+            {"type": "mrkdwn", "text": f"*Revenue*\n₹{m['revenue_inr']:,}"},
+        ]},
+        {"type": "context", "elements": [{"type": "mrkdwn", "text": "Window: yesterday 00:00–24:00 IST"}]},
+    ]
+
+
+@api_router.post("/admin/slack-summary")
+async def post_slack_summary(request: Request):
+    """Compute yesterday's metrics and post to Slack. Optionally protected by ?token=ADMIN_TOKEN."""
+    if ADMIN_TOKEN:
+        token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
+        if token != ADMIN_TOKEN:
+            raise HTTPException(status_code=401, detail="Bad admin token")
+
+    digest = await _daily_summary_payload()
+    blocks = _digest_to_slack_blocks(digest)
+    text = f"TheBestCut Daily Digest · {digest['label']}"
+    await send_slack_notification(text=text, blocks=blocks)
+    return {"posted": True, "digest": digest}
+
+
+@api_router.get("/admin/slack-summary/preview")
+async def preview_slack_summary(request: Request):
+    """Returns the digest JSON without posting to Slack — handy to verify."""
+    if ADMIN_TOKEN:
+        token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
+        if token != ADMIN_TOKEN:
+            raise HTTPException(status_code=401, detail="Bad admin token")
+    return await _daily_summary_payload()
+
+
+# Background task: fire daily digest at 09:00 IST (= 03:30 UTC)
+_digest_task = None
+
+async def _digest_scheduler():
+    while True:
+        try:
+            now_utc = datetime.now(timezone.utc)
+            target_utc = now_utc.replace(hour=3, minute=30, second=0, microsecond=0)
+            if target_utc <= now_utc:
+                target_utc += timedelta(days=1)
+            sleep_s = (target_utc - now_utc).total_seconds()
+            await asyncio.sleep(sleep_s)
+            try:
+                digest = await _daily_summary_payload()
+                await send_slack_notification(
+                    text=f"TheBestCut Daily Digest · {digest['label']}",
+                    blocks=_digest_to_slack_blocks(digest),
+                )
+                logger.info("Daily Slack digest posted")
+            except Exception as e:
+                logger.error(f"Daily digest failed: {e}")
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.error(f"Digest scheduler error: {e}")
+            await asyncio.sleep(60)
+
+
+@app.on_event("startup")
+async def _start_digest_scheduler():
+    global _digest_task
+    if os.environ.get("DAILY_DIGEST_ENABLED", "1") == "1":
+        _digest_task = asyncio.create_task(_digest_scheduler())
+        logger.info("Daily digest scheduler started (09:00 IST)")
 
 
 # Include the router in the main app

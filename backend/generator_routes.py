@@ -1,14 +1,31 @@
 """
 Generator Routes - Script, Character, Storyboard
-All generators require credits. No free usage.
+All generators require credits. No free usage (except parse step which is free).
+
+Storyboard pipeline:
+  1) Optional moodboard       : POST /storyboard/moodboard          (uses fal openai/gpt-image-2/edit, preserves label text)
+  2) Parse script -> prompts  : POST /storyboard/parse              (free; user reviews/edits)
+  3) Generate full storyboard : POST /storyboard/generate-from-prompts
+  4) Reroll single panel      : POST /storyboard/reroll-panel
+  Plus legacy combined        : POST /storyboard                    (one-shot, kept for backward compat)
+
+Consistency layers:
+  P0 — Character Bible JSON locked into every panel prompt
+  P1 — Shared seed across panels (deterministic look)
+  P2 — Optional second pass using panel #1 as anchor reference
+  P3 — Optional scene_image_url for environment lock (multi-ref Kontext)
+  P4 — Per-panel reroll endpoint
 """
 import os
+import json
 import uuid
+import random
 import asyncio
 import base64
 from datetime import datetime, timezone
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File
 from pydantic import BaseModel
+from typing import List, Optional
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -32,14 +49,23 @@ ASPECT_RATIOS = {
     "3:4": "portrait_4_3",
 }
 
+# ─── Character framing presets (simple user-facing names → fal prompt fragment)
+FRAMING_MAP = {
+    "Headshot":   "talking-head framing, direct eye contact, head and shoulders, neutral background",
+    "Studio":     "studio portrait, soft rim lighting, three-quarter framing, clean backdrop",
+    "Cinematic":  "cinematic close-up, dramatic moody lighting, shallow depth of field, film grain",
+    "Lifestyle":  "casual lifestyle shot, natural daylight, candid pose, environmental background",
+}
+
 CREDITS = {
     "ai_script": 50,
     "ai_enhanced_script": 100,
     "character_realism": 200,
     "character_hyperreal": 300,
-    "storyboard_3": 300,
-    "storyboard_5": 500,
-    "storyboard_8": 800,
+    "moodboard": 100,
+    "storyboard_per_panel": 100,   # 3 panels = 300, 4 = 400, ... 10 = 1000
+    "reroll_panel": 100,
+    # parse is FREE
 }
 
 
@@ -68,6 +94,8 @@ async def get_user(request: Request):
 
 
 async def check_and_deduct(user_id, cost, description):
+    if cost <= 0:
+        return None
     user = await _db.users.find_one({"user_id": user_id})
     current = user.get("credits", user.get("credits_remaining", 0))
     if current < cost:
@@ -82,7 +110,12 @@ async def check_and_deduct(user_id, cost, description):
     return current - cost
 
 
-# ─── SCRIPT GENERATOR ───
+async def refund(user_id, amount):
+    if amount > 0:
+        await _db.users.update_one({"user_id": user_id}, {"$inc": {"credits": amount, "credits_remaining": amount}})
+
+
+# ─────────────────────────────  SCRIPT  ─────────────────────────────
 
 class ScriptRequest(BaseModel):
     platform: str = "Instagram Reels"
@@ -104,7 +137,7 @@ async def generate_script(req: ScriptRequest, request: Request):
     system = f"""You are an expert ad copywriter. Generate a video ad script.
 Format:
 - HOOK (first 3 seconds)
-- BODY (main message, 3-5 lines)  
+- BODY (main message, 3-5 lines)
 - CTA (call to action)
 
 Platform: {req.platform} | Tone: {req.tone} | Language: {req.language} | Hook: {req.hook_style} | Duration: {req.duration}
@@ -128,11 +161,12 @@ Output a professional, conversion-optimized script."""
     except HTTPException:
         raise
     except Exception as e:
-        await _db.users.update_one({"user_id": user["user_id"]}, {"$inc": {"credits": cost}})
+        await refund(user["user_id"], cost)
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
 
 
-# ─── CHARACTER GENERATOR ───
+# ────────────────────────────  CHARACTER  ───────────────────────────
+# Same prompt × 4 — different seeds. User picks ONE framing.
 
 class CharacterRequest(BaseModel):
     ethnicity: str = "South Asian"
@@ -140,6 +174,7 @@ class CharacterRequest(BaseModel):
     gender: str = "Female"
     style: str = "Studio Portrait"
     expression: str = "Confident"
+    framing: str = "Headshot"          # NEW — Headshot | Studio | Cinematic | Lifestyle
     aspect_ratio: str = "1:1"
     brief: str = ""
     tab: str = "realism"
@@ -149,57 +184,62 @@ class CharacterRequest(BaseModel):
 async def generate_character(req: CharacterRequest, request: Request):
     user = await get_user(request)
     cost = CREDITS["character_realism"] if req.tab == "realism" else CREDITS["character_hyperreal"]
-    remaining = await check_and_deduct(user["user_id"], cost, f"Character Generation ({req.tab})")
+    remaining = await check_and_deduct(user["user_id"], cost, f"Character Generation ({req.tab}, {req.framing})")
 
     image_size = ASPECT_RATIOS.get(req.aspect_ratio, "square_hd")
+    framing_fragment = FRAMING_MAP.get(req.framing, FRAMING_MAP["Headshot"])
 
-    base = f"Professional {req.style.lower()} photograph of a {req.age}-year-old {req.ethnicity} {req.gender.lower()}, {req.expression.lower()} expression, high-end studio lighting, 8k, photorealistic"
-    if req.brief:
-        base += f", {req.brief}"
     if req.tab == "hyperreal":
-        base = f"Hyperrealistic cinematic portrait of a {req.age}-year-old {req.ethnicity} {req.gender.lower()}, {req.expression.lower()} expression, dramatic volumetric lighting, film grain, shallow depth of field, 8k"
-        if req.brief:
-            base += f", {req.brief}"
+        prompt = (f"Hyperrealistic cinematic portrait of a {req.age}-year-old {req.ethnicity} {req.gender.lower()}, "
+                  f"{req.expression.lower()} expression, {framing_fragment}, "
+                  f"dramatic volumetric lighting, film grain, shallow depth of field, 8k")
+    else:
+        prompt = (f"Professional {req.style.lower()} photograph of a {req.age}-year-old {req.ethnicity} {req.gender.lower()}, "
+                  f"{req.expression.lower()} expression, {framing_fragment}, "
+                  f"high-end studio lighting, 8k, photorealistic")
+    if req.brief:
+        prompt += f", {req.brief}"
 
-    variations = [
-        f"{base}, talking head framing, direct eye contact",
-        f"{base}, studio portrait, soft rim lighting",
-        f"{base}, cinematic close-up, moody atmosphere",
-        f"{base}, casual lifestyle shot, natural light",
-    ]
+    seeds = [random.randint(1, 2_000_000_000) for _ in range(4)]
 
     try:
         import fal_client
 
-        async def gen_one(prompt):
+        async def gen_one(seed):
             model = "fal-ai/flux/dev" if req.tab == "realism" else "fal-ai/flux-pro"
-            handler = await fal_client.submit_async(model, arguments={"prompt": prompt, "image_size": image_size, "num_images": 1})
+            args = {"prompt": prompt, "image_size": image_size, "num_images": 1, "seed": seed}
+            handler = await fal_client.submit_async(model, arguments=args)
             result = await handler.get()
-            return result["images"][0]["url"] if result and result.get("images") else None
+            return {"url": result["images"][0]["url"], "seed": seed} if result and result.get("images") else None
 
-        results = await asyncio.gather(*[gen_one(v) for v in variations], return_exceptions=True)
-        images = [r for r in results if isinstance(r, str)]
+        results = await asyncio.gather(*[gen_one(s) for s in seeds], return_exceptions=True)
+        variations = [r for r in results if isinstance(r, dict)]
 
-        if not images:
-            await _db.users.update_one({"user_id": user["user_id"]}, {"$inc": {"credits": cost}})
+        if not variations:
+            await refund(user["user_id"], cost)
             raise HTTPException(status_code=500, detail="All image generations failed")
 
         await _db.generated_characters.insert_one({
             "char_id": uuid.uuid4().hex[:12], "user_email": user.get("email", ""),
-            "params": req.dict(), "images": images, "credits_used": cost,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "params": req.dict(), "variations": variations, "prompt": prompt,
+            "credits_used": cost, "created_at": datetime.now(timezone.utc).isoformat(),
         })
-        return {"images": images, "credits_used": cost, "credits_remaining": remaining}
+        return {
+            "images": [v["url"] for v in variations],          # back-compat
+            "variations": variations,                          # incl. seed for re-use
+            "prompt": prompt,
+            "credits_used": cost, "credits_remaining": remaining,
+        }
     except HTTPException:
         raise
     except Exception as e:
-        await _db.users.update_one({"user_id": user["user_id"]}, {"$inc": {"credits": cost}})
+        await refund(user["user_id"], cost)
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
 
 
-# ─── STORYBOARD GENERATOR ───
+# ────────────────────────────  STORYBOARD  ──────────────────────────
 
-class StoryboardRequest(BaseModel):
+class StoryboardLegacyRequest(BaseModel):
     script: str
     character_image_url: str = ""
     num_panels: int = 5
@@ -209,7 +249,7 @@ class StoryboardRequest(BaseModel):
 
 @router.post("/storyboard/upload-reference")
 async def upload_reference_image(request: Request, file: UploadFile = File(...)):
-    """Upload a character reference image for storyboard generation"""
+    """Upload an image (character or scene reference, or moodboard base)."""
     await get_user(request)
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "png"
     if ext not in ("jpg", "jpeg", "png", "webp"):
@@ -224,83 +264,439 @@ async def upload_reference_image(request: Request, file: UploadFile = File(...))
     return {"file_url": file_url, "filename": fname}
 
 
-@router.post("/storyboard")
-async def generate_storyboard(req: StoryboardRequest, request: Request):
-    user = await get_user(request)
-    cost = CREDITS["storyboard_3"] if req.num_panels <= 3 else CREDITS["storyboard_5"] if req.num_panels <= 5 else CREDITS["storyboard_8"]
-    remaining = await check_and_deduct(user["user_id"], cost, f"Storyboard ({req.num_panels} panels)")
+# ─── Moodboard (uses fal openai/gpt-image-2/edit) ───
 
-    has_ref_image = bool(req.character_image_url)
+class MoodboardRequest(BaseModel):
+    base_image_url: str
+    style_prompt: str = ""           # e.g. "luxury skincare brand, warm beige tones"
+    preserve_label_text: bool = True
+
+
+@router.post("/storyboard/moodboard")
+async def generate_moodboard(req: MoodboardRequest, request: Request):
+    user = await get_user(request)
+    cost = CREDITS["moodboard"]
+    remaining = await check_and_deduct(user["user_id"], cost, "Storyboard Moodboard")
 
     try:
-        from llm_shim import LlmChat, UserMessage
-
-        # Gemini generates prompts that describe clothes, environment, framing — keeping character consistent
-        system_msg = f"""You are a storyboard director. Break this script into exactly {req.num_panels} visual panels.
-For each panel, write a detailed image generation prompt (2-3 sentences) describing:
-- The environment/setting
-- Camera angle and framing (close-up, wide shot, medium shot, etc.)
-- What the character is wearing and doing
-- Lighting and mood
-{"IMPORTANT: The same character from the reference image must appear in every panel. Describe their outfit consistently. Vary only the setting, pose, and camera angle." if has_ref_image else ""}
-Style: {req.style}
-Format: numbered list, one prompt per line. Nothing else."""
-
-        chat = LlmChat(
-            api_key=GEMINI_API_KEY, session_id=f"sb-{uuid.uuid4().hex[:8]}",
-            system_message=system_msg,
-        )
-        chat.with_model("gemini", "gemini-2.5-flash")
-        resp = await chat.send_message(UserMessage(text=req.script))
-
-        lines = [ln.strip() for ln in resp.strip().split("\n") if ln.strip() and ln.strip()[0].isdigit()]
-        prompts = [ln.split(".", 1)[1].strip() if "." in ln else ln for ln in lines][:req.num_panels]
-        while len(prompts) < req.num_panels:
-            prompts.append(f"{req.style} shot for video ad")
-
         import fal_client
 
-        async def gen_panel(prompt, idx):
-            try:
-                if has_ref_image:
-                    # Use Kontext for character-consistent generation from reference image
-                    args = {
-                        "prompt": f"{req.style} storyboard panel: {prompt}",
-                        "image_url": req.character_image_url,
-                        "aspect_ratio": req.aspect_ratio,
-                        "num_images": 1,
-                        "output_format": "jpeg",
-                    }
-                    handler = await fal_client.submit_async("fal-ai/flux-pro/kontext/max", arguments=args)
-                else:
-                    # No reference image — use flux/dev for text-to-image
-                    image_size = ASPECT_RATIOS.get(req.aspect_ratio, "landscape_16_9")
-                    handler = await fal_client.submit_async("fal-ai/flux/dev", arguments={
-                        "prompt": f"{req.style} storyboard: {prompt}",
-                        "image_size": image_size,
-                        "num_images": 1,
-                    })
-                result = await handler.get()
-                url = result["images"][0]["url"] if result and result.get("images") else None
-                return {"panel": idx + 1, "prompt": prompt, "image_url": url}
-            except Exception as e:
-                return {"panel": idx + 1, "prompt": prompt, "image_url": None, "error": str(e)}
+        # Strong text-preservation prompt when product has labels
+        preserve = (
+            "Critical: every word, character, and graphic on the product packaging or labels must be preserved EXACTLY as in the source image — "
+            "do not paraphrase, translate, or stylize text. Maintain logo placement and typography pixel-faithfully. "
+        ) if req.preserve_label_text else ""
 
-        results = await asyncio.gather(*[gen_panel(p, i) for i, p in enumerate(prompts)], return_exceptions=True)
-        panels = sorted([r for r in results if isinstance(r, dict)], key=lambda x: x["panel"])
+        prompt = (
+            f"Generate a moodboard style reference image. {preserve}"
+            f"Apply the following aesthetic direction while keeping the product itself unchanged: "
+            f"{req.style_prompt or 'cinematic editorial mood, soft natural lighting, premium magazine aesthetic'}. "
+            f"The output should look like a brand campaign mood reference."
+        )
 
-        await _db.generated_storyboards.insert_one({
-            "storyboard_id": uuid.uuid4().hex[:12], "user_email": user.get("email", ""),
-            "params": {**req.dict(), "has_reference_image": has_ref_image},
-            "panels": panels, "credits_used": cost,
+        handler = await fal_client.submit_async(
+            "openai/gpt-image-2/edit",
+            arguments={
+                "prompt": prompt,
+                "image_urls": [req.base_image_url],
+                "image_size": "auto",
+                "quality": "high",
+            },
+        )
+        result = await handler.get()
+        url = None
+        if result:
+            if result.get("images"):
+                url = result["images"][0].get("url")
+            elif result.get("image"):
+                url = result["image"].get("url") if isinstance(result["image"], dict) else result["image"]
+
+        if not url:
+            await refund(user["user_id"], cost)
+            raise HTTPException(status_code=500, detail="Moodboard generation returned no image")
+
+        await _db.generated_moodboards.insert_one({
+            "mb_id": uuid.uuid4().hex[:12], "user_email": user.get("email", ""),
+            "base_image_url": req.base_image_url, "style_prompt": req.style_prompt,
+            "moodboard_url": url, "credits_used": cost,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-        return {"panels": panels, "credits_used": cost, "credits_remaining": remaining}
+        return {"moodboard_url": url, "credits_used": cost, "credits_remaining": remaining}
     except HTTPException:
         raise
     except Exception as e:
-        await _db.users.update_one({"user_id": user["user_id"]}, {"$inc": {"credits": cost}})
+        await refund(user["user_id"], cost)
+        raise HTTPException(status_code=500, detail=f"Moodboard generation failed: {str(e)}")
+
+
+# ─── Parse script into Character Bible + per-panel prompts (FREE) ───
+
+class ParseRequest(BaseModel):
+    script: str
+    num_panels: int = 0              # 0 = let Gemini decide; otherwise 3..10
+    has_character_image: bool = False
+    has_scene_image: bool = False
+    style: str = "Cinematic"
+
+
+@router.post("/storyboard/parse")
+async def parse_script(req: ParseRequest, request: Request):
+    """Free step. Returns Character Bible JSON + per-panel prompts for user approval."""
+    await get_user(request)
+
+    if req.num_panels and not (3 <= req.num_panels <= 10):
+        raise HTTPException(status_code=400, detail="num_panels must be between 3 and 10 (or 0 to auto-decide)")
+
+    panel_instr = (f"Use exactly {req.num_panels} panels."
+                   if req.num_panels else
+                   "Decide the optimal number of panels between 3 and 10 based on script length and beats.")
+
+    char_lock = (
+        "The same character from the user's reference image must appear in every panel. Do NOT redescribe their face/hair/skin in each panel — that comes from the reference."
+        if req.has_character_image else
+        "Describe one consistent main character in the Character Bible; every panel uses that exact bible verbatim."
+    )
+    scene_lock = (
+        "A scene/environment reference image is provided — base every panel's environment on it. Vary only camera angle and pose, NOT the location."
+        if req.has_scene_image else
+        "Each panel may have a different setting that fits the script beat."
+    )
+
+    system_msg = f"""You are a storyboard director. Output STRICT JSON only — no markdown, no fences, no commentary.
+
+Schema:
+{{
+  "num_panels": <int 3-10>,
+  "character_bible": {{
+    "outfit": "<exact wardrobe — describe top, bottom, shoes, color, fabric, fit>",
+    "hair": "<style, color, length>",
+    "accessories": "<glasses, jewelry, watch, etc., or 'none'>",
+    "makeup_or_grooming": "<short description, or 'natural'>",
+    "props_held": "<recurring prop the character holds throughout, or 'none'>"
+  }},
+  "panels": [
+    {{
+      "panel": 1,
+      "beat": "<which line of the script this panel covers>",
+      "prompt": "<2-3 sentence visual prompt: environment, camera angle, action, lighting, mood. Do NOT redescribe the character — only what they're DOING and WHERE.>"
+    }},
+    ...
+  ]
+}}
+
+Rules:
+- {panel_instr}
+- {char_lock}
+- {scene_lock}
+- Style direction: {req.style}.
+- Camera angles must vary across panels (close-up, medium, wide, over-shoulder, low-angle, etc.)
+- Output ONLY the JSON object."""
+
+    try:
+        from llm_shim import LlmChat, UserMessage
+        chat = LlmChat(api_key=GEMINI_API_KEY, session_id=f"parse-{uuid.uuid4().hex[:8]}", system_message=system_msg)
+        chat.with_model("gemini", "gemini-2.5-flash")
+        raw = await chat.send_message(UserMessage(text=req.script))
+
+        text = raw.strip()
+        if text.startswith("```"):
+            text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+            if text.lower().startswith("json"):
+                text = text.split("\n", 1)[1]
+        # Trim anything before the first {
+        if "{" in text:
+            text = text[text.index("{"):]
+        data = json.loads(text)
+
+        # Sanity-clamp num_panels
+        n = int(data.get("num_panels") or req.num_panels or len(data.get("panels", [])))
+        n = max(3, min(10, n))
+        panels = (data.get("panels") or [])[:n]
+        while len(panels) < n:
+            panels.append({"panel": len(panels) + 1, "beat": "", "prompt": f"{req.style} scene continuing the ad"})
+        for i, p in enumerate(panels, 1):
+            p["panel"] = i
+
+        return {
+            "num_panels": n,
+            "character_bible": data.get("character_bible") or {},
+            "panels": panels,
+            "estimated_cost": n * CREDITS["storyboard_per_panel"],
+        }
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=500, detail=f"Gemini did not return valid JSON: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Parse failed: {str(e)}")
+
+
+# ─── Generate from approved prompts (with Character Bible + shared seed + multi-ref) ───
+
+class PanelInput(BaseModel):
+    panel: int
+    prompt: str
+    beat: str = ""
+
+
+class CharacterBible(BaseModel):
+    outfit: str = ""
+    hair: str = ""
+    accessories: str = ""
+    makeup_or_grooming: str = ""
+    props_held: str = ""
+
+
+class GenerateFromPromptsRequest(BaseModel):
+    panels: List[PanelInput]
+    character_bible: Optional[CharacterBible] = None
+    character_image_url: str = ""
+    scene_image_url: str = ""
+    aspect_ratio: str = "16:9"
+    style: str = "Cinematic"
+    seed: Optional[int] = None
+    two_pass: bool = False           # P2 — second-pass style transfer using panel #1 as anchor
+
+
+def _bible_prefix(bible: Optional[CharacterBible]) -> str:
+    if not bible:
+        return ""
+    parts = []
+    if bible.outfit:
+        parts.append(f"wearing {bible.outfit}")
+    if bible.hair:
+        parts.append(f"hair: {bible.hair}")
+    if bible.accessories and bible.accessories.lower() not in ("none", ""):
+        parts.append(bible.accessories)
+    if bible.makeup_or_grooming and bible.makeup_or_grooming.lower() not in ("natural", "none", ""):
+        parts.append(bible.makeup_or_grooming)
+    if bible.props_held and bible.props_held.lower() not in ("none", ""):
+        parts.append(f"holding {bible.props_held}")
+    return ("Same character, " + ", ".join(parts) + ". ") if parts else ""
+
+
+async def _gen_panel(prompt: str, bible_prefix: str, character_image_url: str,
+                     scene_image_url: str, aspect_ratio: str, style: str, seed: int):
+    """Generate a single panel image. Returns image url or raises."""
+    import fal_client
+    full_prompt = f"{style} storyboard panel: {bible_prefix}{prompt}"
+
+    refs = [u for u in (character_image_url, scene_image_url) if u]
+    if refs:
+        # Kontext supports multi-reference (up to 2). Use multi if scene+character, else single.
+        if len(refs) == 2:
+            args = {
+                "prompt": full_prompt,
+                "image_urls": refs,
+                "aspect_ratio": aspect_ratio,
+                "num_images": 1,
+                "output_format": "jpeg",
+                "seed": seed,
+            }
+            model = "fal-ai/flux-pro/kontext/max/multi"
+        else:
+            args = {
+                "prompt": full_prompt,
+                "image_url": refs[0],
+                "aspect_ratio": aspect_ratio,
+                "num_images": 1,
+                "output_format": "jpeg",
+                "seed": seed,
+            }
+            model = "fal-ai/flux-pro/kontext/max"
+        handler = await fal_client.submit_async(model, arguments=args)
+    else:
+        image_size = ASPECT_RATIOS.get(aspect_ratio, "landscape_16_9")
+        handler = await fal_client.submit_async("fal-ai/flux/dev", arguments={
+            "prompt": full_prompt, "image_size": image_size,
+            "num_images": 1, "seed": seed,
+        })
+    result = await handler.get()
+    if result and result.get("images"):
+        return result["images"][0]["url"]
+    return None
+
+
+@router.post("/storyboard/generate-from-prompts")
+async def generate_from_prompts(req: GenerateFromPromptsRequest, request: Request):
+    user = await get_user(request)
+    n = len(req.panels)
+    if not (3 <= n <= 10):
+        raise HTTPException(status_code=400, detail="panels count must be 3..10")
+
+    base_cost = n * CREDITS["storyboard_per_panel"]
+    cost = base_cost * (2 if req.two_pass else 1)
+    remaining = await check_and_deduct(user["user_id"], cost,
+                                       f"Storyboard ({n} panels{', two-pass' if req.two_pass else ''})")
+
+    seed = req.seed if req.seed is not None else random.randint(1, 2_000_000_000)
+    prefix = _bible_prefix(req.character_bible)
+
+    try:
+        # First pass — all panels in parallel, shared seed
+        async def first_pass(p: PanelInput):
+            try:
+                url = await _gen_panel(p.prompt, prefix, req.character_image_url,
+                                        req.scene_image_url, req.aspect_ratio, req.style, seed)
+                return {"panel": p.panel, "prompt": p.prompt, "beat": p.beat,
+                        "image_url": url, "seed": seed}
+            except Exception as e:
+                return {"panel": p.panel, "prompt": p.prompt, "beat": p.beat,
+                        "image_url": None, "error": str(e), "seed": seed}
+
+        results = await asyncio.gather(*[first_pass(p) for p in req.panels])
+        results.sort(key=lambda x: x["panel"])
+
+        # Second pass — re-render every panel using panel #1 as additional anchor (style/grade lock)
+        if req.two_pass:
+            anchor = next((r for r in results if r.get("image_url")), None)
+            if anchor and anchor.get("image_url"):
+                anchor_url = anchor["image_url"]
+
+                async def second_pass(panel: dict):
+                    if not panel.get("image_url") or panel["panel"] == anchor["panel"]:
+                        return panel
+                    try:
+                        # Use the panel-1 image + character image for multi-ref consistency
+                        new_url = await _gen_panel(
+                            panel["prompt"] + " — match the lighting, color grade, and visual style of the reference panel exactly.",
+                            prefix,
+                            req.character_image_url or anchor_url,
+                            anchor_url if req.character_image_url else (req.scene_image_url or ""),
+                            req.aspect_ratio, req.style, seed,
+                        )
+                        if new_url:
+                            panel["image_url_pass1"] = panel["image_url"]
+                            panel["image_url"] = new_url
+                    except Exception as e:
+                        panel["pass2_error"] = str(e)
+                    return panel
+
+                results = await asyncio.gather(*[second_pass(r) for r in results])
+                results.sort(key=lambda x: x["panel"])
+
+        sb_id = uuid.uuid4().hex[:12]
+        await _db.generated_storyboards.insert_one({
+            "storyboard_id": sb_id, "user_email": user.get("email", ""),
+            "params": req.dict(), "panels": results, "seed": seed,
+            "credits_used": cost, "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+        return {
+            "storyboard_id": sb_id,
+            "panels": results,
+            "seed": seed,
+            "two_pass": req.two_pass,
+            "credits_used": cost,
+            "credits_remaining": remaining,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        await refund(user["user_id"], cost)
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+
+# ─── Reroll a single panel ───
+
+class RerollRequest(BaseModel):
+    storyboard_id: Optional[str] = None
+    panel_number: int
+    prompt: str
+    character_bible: Optional[CharacterBible] = None
+    character_image_url: str = ""
+    scene_image_url: str = ""
+    aspect_ratio: str = "16:9"
+    style: str = "Cinematic"
+    seed: Optional[int] = None       # if None, use a fresh random seed (different from prior)
+
+
+@router.post("/storyboard/reroll-panel")
+async def reroll_panel(req: RerollRequest, request: Request):
+    user = await get_user(request)
+    cost = CREDITS["reroll_panel"]
+    remaining = await check_and_deduct(user["user_id"], cost,
+                                       f"Storyboard reroll panel #{req.panel_number}")
+
+    seed = req.seed if req.seed is not None else random.randint(1, 2_000_000_000)
+    prefix = _bible_prefix(req.character_bible)
+
+    try:
+        url = await _gen_panel(req.prompt, prefix, req.character_image_url,
+                                req.scene_image_url, req.aspect_ratio, req.style, seed)
+        if not url:
+            await refund(user["user_id"], cost)
+            raise HTTPException(status_code=500, detail="Reroll returned no image")
+
+        # If a storyboard_id is provided, patch that panel in place
+        if req.storyboard_id:
+            sb = await _db.generated_storyboards.find_one({"storyboard_id": req.storyboard_id})
+            if sb:
+                panels = sb.get("panels", [])
+                for p in panels:
+                    if p.get("panel") == req.panel_number:
+                        p["image_url"] = url
+                        p["seed"] = seed
+                        p["prompt"] = req.prompt
+                        p.pop("error", None)
+                        break
+                await _db.generated_storyboards.update_one(
+                    {"storyboard_id": req.storyboard_id},
+                    {"$set": {"panels": panels}},
+                )
+
+        return {
+            "panel": req.panel_number,
+            "image_url": url,
+            "prompt": req.prompt,
+            "seed": seed,
+            "credits_used": cost,
+            "credits_remaining": remaining,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        await refund(user["user_id"], cost)
+        raise HTTPException(status_code=500, detail=f"Reroll failed: {str(e)}")
+
+
+# ─── Legacy one-shot endpoint (kept for back-compat) ───
+
+@router.post("/storyboard")
+async def generate_storyboard_legacy(req: StoryboardLegacyRequest, request: Request):
+    """Legacy combined endpoint. Internally uses the new pipeline (parse → generate)."""
+    await get_user(request)
+
+    if not (3 <= req.num_panels <= 10):
+        raise HTTPException(status_code=400, detail="num_panels must be between 3 and 10")
+
+    # 1) Parse (free)
+    parse = await parse_script(
+        ParseRequest(
+            script=req.script,
+            num_panels=req.num_panels,
+            has_character_image=bool(req.character_image_url),
+            has_scene_image=False,
+            style=req.style,
+        ),
+        request,
+    )
+
+    # 2) Generate
+    panels_input = [PanelInput(panel=p["panel"], prompt=p["prompt"], beat=p.get("beat", ""))
+                    for p in parse["panels"]]
+    bible = CharacterBible(**(parse.get("character_bible") or {}))
+
+    return await generate_from_prompts(
+        GenerateFromPromptsRequest(
+            panels=panels_input,
+            character_bible=bible,
+            character_image_url=req.character_image_url,
+            aspect_ratio=req.aspect_ratio,
+            style=req.style,
+        ),
+        request,
+    )
 
 
 # ─── CREDITS ───

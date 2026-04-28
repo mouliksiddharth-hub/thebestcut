@@ -105,6 +105,21 @@ export default function CharacterGenerator() {
             </div>
 
             <div>
+              <label className="text-sm font-semibold mb-2 block">Framing</label>
+              <p className="text-xs text-[#141414]/40 mb-2">All 4 variations will use this framing — different seeds, same composition.</p>
+              <div className="grid grid-cols-2 gap-2" data-testid="framing-grid">
+                {FRAMINGS.map(f => (
+                  <button key={f.val} onClick={() => setForm(prev => ({ ...prev, framing: f.val }))}
+                    className={`px-3 py-2.5 rounded-lg text-left border transition-colors ${form.framing === f.val ? "bg-[#141414] text-white border-[#141414]" : "bg-white text-[#141414b2] border-black/[0.08] hover:bg-[#f2f1ee]"}`}
+                    data-testid={`framing-${f.val.toLowerCase()}`}>
+                    <p className="font-semibold text-xs">{f.val}</p>
+                    <p className={`text-[10px] mt-0.5 ${form.framing === f.val ? "text-white/60" : "text-[#141414]/40"}`}>{f.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
               <label className="text-sm font-semibold mb-2 block">Aspect Ratio</label>
               <div className="flex flex-wrap gap-2">
                 {ASPECT_RATIOS.map(a => <Tile key={a} value={a} selected={form.aspect_ratio === a} onClick={() => setForm(f => ({ ...f, aspect_ratio: a }))} />)}
@@ -116,7 +131,7 @@ export default function CharacterGenerator() {
             <button onClick={generate} disabled={loading}
               className="btn-primary w-full py-4 flex items-center justify-center gap-2 disabled:opacity-50"
               data-testid="generate-btn">
-              {loading ? <><Loader className="w-4 h-4 animate-spin" /> Generating 4 variations...</> : "Generate Character"}
+              {loading ? <><Loader className="w-4 h-4 animate-spin" /> Generating 4 variations of the same character...</> : "Generate Character"}
             </button>
           </div>
 
@@ -145,7 +160,7 @@ export default function CharacterGenerator() {
                         </a>
                       </div>
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/50 text-[10px] text-white font-medium">
-                        {["Talking Head", "Studio", "Cinematic", "Casual"][i]}
+                        Variation {i + 1}
                       </span>
                     </div>
                   ))}
@@ -157,7 +172,7 @@ export default function CharacterGenerator() {
                   <>
                     <Loader className="w-10 h-10 animate-spin text-[#E63946] mb-4" />
                     <p className="text-[#141414b2] text-sm">Generating 4 character variations...</p>
-                    <p className="text-[#141414]/40 text-xs mt-1">This may take 30-60 seconds</p>
+                    <p className="text-[#141414]/40 text-xs mt-1">Same prompt, 4 unique seeds — pick your favourite.</p>
                   </>
                 ) : (
                   <>

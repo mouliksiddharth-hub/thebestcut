@@ -644,8 +644,8 @@ export default function LandingPage() {
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
                 {/* Live video templates */}
                 {[
-                  { id: "ugc_with_product", label: "UGC With Product", desc: "E-commerce, D2C" },
-                  { id: "ugc_without_product", label: "UGC Without Product", desc: "Platforms, apps" },
+                  { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
+                  { id: "ugc_without_product", label: "Brand Awareness", desc: "Platforms, apps" },
                 ].map((t) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
                     <div className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]">
@@ -736,7 +736,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── BUILT FOR SCALE (AGENCY MODE) ─── */}
-      <section id="agency" className="pt-20 pb-24 relative overflow-hidden bg-[#141414]">
+      <section id="agency" className="relative overflow-hidden bg-[#141414] min-h-[860px] flex flex-col items-center justify-end pt-20 pb-32">
         <div className="absolute inset-0">
           <div className="opacity-50">
             <Marquee speed={25} gradient={false} className="mb-3">
