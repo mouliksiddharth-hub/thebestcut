@@ -736,32 +736,32 @@ export default function LandingPage() {
       </section>
 
       {/* ─── BUILT FOR SCALE (AGENCY MODE) ─── */}
-      <section id="agency" className="pt-10 pb-12 relative overflow-hidden bg-[#141414]">
-        <div className="absolute top-0 left-0 right-0 overflow-hidden" style={{ height: "240px" }}>
+      <section id="agency" className="pt-10 pb-12 relative overflow-hidden bg-[#141414] min-h-[600px]">
+        <div className="absolute inset-0">
           <div className="opacity-50">
-            <Marquee speed={25} gradient={false} className="mb-2">
+            <Marquee speed={25} gradient={false} className="mb-3">
               {[...MARQUEE_IMAGES, ...MARQUEE_IMAGES.slice(0, 6)].map((img, i) => (
                 <div key={i} className="mx-1.5">
-                  <img src={img} alt="" className="w-[140px] h-[70px] object-cover rounded-md" loading="lazy" />
+                  <img src={img} alt="" className="w-[220px] h-[140px] object-cover rounded-lg" loading="lazy" />
                 </div>
               ))}
             </Marquee>
-            <Marquee speed={18} direction="right" gradient={false} className="mb-2">
+            <Marquee speed={18} direction="right" gradient={false} className="mb-3">
               {[...MARQUEE_IMAGES.slice(4), ...MARQUEE_IMAGES.slice(0, 8)].map((img, i) => (
                 <div key={i} className="mx-1.5">
-                  <img src={img} alt="" className="w-[140px] h-[70px] object-cover rounded-md" loading="lazy" />
+                  <img src={img} alt="" className="w-[220px] h-[140px] object-cover rounded-lg" loading="lazy" />
                 </div>
               ))}
             </Marquee>
             <Marquee speed={22} gradient={false}>
               {[...MARQUEE_IMAGES].reverse().concat(MARQUEE_IMAGES.slice(0, 6)).map((img, i) => (
                 <div key={i} className="mx-1.5">
-                  <img src={img} alt="" className="w-[140px] h-[70px] object-cover rounded-md" loading="lazy" />
+                  <img src={img} alt="" className="w-[220px] h-[140px] object-cover rounded-lg" loading="lazy" />
                 </div>
               ))}
             </Marquee>
           </div>
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#141414]/30 to-[#141414]" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/40 to-[#141414]/30" />
         </div>
 
         <div className="relative z-10 max-w-3xl mx-auto text-center px-6">
@@ -795,14 +795,16 @@ export default function LandingPage() {
             </div>
           </FadeIn>
 
-          <FadeIn delay={0.3}>
-            <button onClick={() => user ? navigate("/agency") : login()}
-              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors mt-8"
-              data-testid="agency-cta"
-              style={{ letterSpacing: "-0.4px" }}>
-              Explore Agency Mode <ArrowRight className="w-4 h-4" />
-            </button>
-          </FadeIn>
+          <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20">
+            <FadeIn delay={0.3}>
+              <button onClick={() => user ? navigate("/agency") : login()}
+                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors"
+                data-testid="agency-cta"
+                style={{ letterSpacing: "-0.4px" }}>
+                Explore Agency Mode <ArrowRight className="w-4 h-4" />
+              </button>
+            </FadeIn>
+          </div>
         </div>
       </section>
 
