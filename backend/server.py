@@ -9,7 +9,6 @@ import logging
 import uuid
 import asyncio
 import httpx
-import resend
 import shutil
 import base64
 from pathlib import Path
@@ -28,10 +27,6 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
-
-# Resend setup
-resend.api_key = os.environ.get('RESEND_API_KEY', '')
-SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
 
 # Admin emails — bypass credit checks
 ADMIN_EMAILS = os.environ.get("ADMIN_EMAILS", "moulik.siddharth@gmail.com").split(",")
@@ -370,19 +365,22 @@ auth_routes.require_auth = require_auth
 payment_routes.require_auth = require_auth
 payment_routes.PRICING_PACKAGES = PRICING_PACKAGES
 
-async def send_email_async(to_email: str, subject: str, html_content: str):
-    """Send email asynchronously"""
+async def send_slack_notification(text: str, blocks: Optional[list] = None):
+    """Post a message to the Slack webhook (replaces all email notifications)."""
+    webhook = os.environ.get("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        logger.warning("SLACK_WEBHOOK_URL not set — notification skipped")
+        return
+    payload = {"text": text}
+    if blocks:
+        payload["blocks"] = blocks
     try:
-        params = {
-            "from": SENDER_EMAIL,
-            "to": [to_email],
-            "subject": subject,
-            "html": html_content
-        }
-        await asyncio.to_thread(resend.Emails.send, params)
-        logger.info(f"Email sent to {to_email}")
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook, json=payload, timeout=10)
+            if resp.status_code != 200:
+                logger.error(f"Slack notification failed: {resp.status_code} {resp.text}")
     except Exception as e:
-        logger.error(f"Failed to send email: {str(e)}")
+        logger.error(f"Slack notification error: {e}")
 
 async def simulate_video_generation(generation_id: str, user_email: str):
     """Simulate video generation process — fires webhook to n8n if configured, otherwise mocks progress"""
@@ -500,15 +498,9 @@ async def simulate_video_generation(generation_id: str, user_email: str):
         }}
     )
     
-    html_content = """
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <h1 style="color: #1A1A2E;">Your Video is Ready!</h1>
-        <p>Great news! Your video ad has been generated and is ready to download.</p>
-        <p>Log in to TheBestCut.com to view and download your video.</p>
-        <p style="color: #666; font-size: 12px;">Note: Your video will expire in 7 days.</p>
-    </div>
-    """
-    await send_email_async(user_email, "Your TheBestCut Video is Ready!", html_content)
+    await send_slack_notification(
+        text=f":white_check_mark: Video ready for *{user_email}* (generation `{generation_id}`) — {mock_output_url}"
+    )
 
 
 # ============ N8N WEBHOOK CALLBACK ============
@@ -541,18 +533,12 @@ async def n8n_webhook_callback(generation_id: str, payload: N8NWebhookPayload):
             }}
         )
         
-        # Send completion email
+        # Send completion notification to Slack
         user = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
         if user:
-            html_content = """
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-                <h1 style="color: #1A1A2E;">Your Video is Ready!</h1>
-                <p>Great news! Your video ad has been generated and is ready to download.</p>
-                <p>Log in to TheBestCut.com to view and download your video.</p>
-                <p style="color: #666; font-size: 12px;">Note: Your video will expire in 7 days.</p>
-            </div>
-            """
-            await send_email_async(user["email"], "Your TheBestCut Video is Ready!", html_content)
+            await send_slack_notification(
+                text=f":white_check_mark: Video ready for *{user['email']}* (generation `{generation_id}`) — {payload.video_url}"
+            )
     else:
         await db.generations.update_one(
             {"generation_id": generation_id},
