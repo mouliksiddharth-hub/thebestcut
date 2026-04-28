@@ -107,7 +107,7 @@ class LlmChat:
         return contents
 
     async def send_message(self, message: UserMessage) -> str:
-        """Send a message and return the response text."""
+        """Send a message and return the response text. Retries on transient 503/429."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY is not configured")
 
@@ -125,13 +125,24 @@ class LlmChat:
                 config=config,
             )
 
-        try:
-            response = await asyncio.to_thread(_blocking_call)
-        except Exception as e:
-            logger.error(f"Gemini API call failed: {e}")
-            raise
-
-        text = getattr(response, "text", None) or ""
-        # Add the user message to history so subsequent calls preserve context
-        self._history.append(message)
-        return text
+        last_err = None
+        for attempt in range(4):  # 0,1,2,3 => up to 4 tries
+            try:
+                response = await asyncio.to_thread(_blocking_call)
+                text = getattr(response, "text", None) or ""
+                self._history.append(message)
+                return text
+            except Exception as e:
+                last_err = e
+                msg = str(e)
+                # Retry on transient errors only
+                transient = ("503" in msg or "UNAVAILABLE" in msg
+                             or "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                             or "overloaded" in msg.lower())
+                if not transient or attempt == 3:
+                    logger.error(f"Gemini API call failed (final): {e}")
+                    raise
+                wait = 2 ** attempt  # 1, 2, 4 seconds
+                logger.warning(f"Gemini transient error (attempt {attempt+1}/4) — retrying in {wait}s: {e}")
+                await asyncio.sleep(wait)
+        raise last_err  # unreachable

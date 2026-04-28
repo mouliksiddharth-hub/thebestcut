@@ -116,7 +116,7 @@ Output a professional, conversion-optimized script."""
     try:
         from llm_shim import LlmChat, UserMessage
         chat = LlmChat(api_key=GEMINI_API_KEY, session_id=f"script-{uuid.uuid4().hex[:8]}", system_message=system)
-        chat.with_model("gemini", "gemini-2.0-flash")
+        chat.with_model("gemini", "gemini-2.5-flash")
         response = await chat.send_message(UserMessage(text=f"Generate a {req.duration} {req.platform} ad script for: {req.product_description or 'a trending consumer product'}"))
 
         await _db.generated_scripts.insert_one({
@@ -250,7 +250,7 @@ Format: numbered list, one prompt per line. Nothing else."""
             api_key=GEMINI_API_KEY, session_id=f"sb-{uuid.uuid4().hex[:8]}",
             system_message=system_msg,
         )
-        chat.with_model("gemini", "gemini-2.0-flash")
+        chat.with_model("gemini", "gemini-2.5-flash")
         resp = await chat.send_message(UserMessage(text=req.script))
 
         lines = [ln.strip() for ln in resp.strip().split("\n") if ln.strip() and ln.strip()[0].isdigit()]
