@@ -1,0 +1,293 @@
+import { useState, useEffect, useCallback, createContext, useContext, useRef } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import axios from "axios";
+
+// Pages
+import LandingPage from "./pages/LandingPage";
+import Dashboard from "./pages/Dashboard";
+import Templates from "./pages/Templates";
+import CreateVideo from "./pages/CreateVideo";
+import GenerationProgress from "./pages/GenerationProgress";
+import OutputScreen from "./pages/OutputScreen";
+import MediaLibrary from "./pages/MediaLibrary";
+import Pricing from "./pages/Pricing";
+import PaymentSuccess from "./pages/PaymentSuccess";
+import Account from "./pages/Account";
+import Contact from "./pages/Contact";
+import HowItWorks from "./pages/HowItWorks";
+import Terms from "./pages/Terms";
+import Privacy from "./pages/Privacy";
+import UseCases from "./pages/UseCases";
+import ROICalculatorPage from "./pages/ROICalculatorPage";
+import HowItWorksPage from "./pages/HowItWorksPage";
+import CaseStudies from "./pages/CaseStudies";
+import APIIntegrations from "./pages/APIIntegrations";
+import ScriptGenerator from "./pages/ScriptGenerator";
+import CharacterGenerator from "./pages/CharacterGenerator";
+import StoryboardMaker from "./pages/StoryboardMaker";
+
+// Agency Pages
+import AgencyLayout from "./pages/agency/AgencyLayout";
+import AgencyDashboard from "./pages/agency/AgencyDashboard";
+import ProjectsList from "./pages/agency/ProjectsList";
+import NewProject from "./pages/agency/NewProject";
+import ProjectView from "./pages/agency/ProjectView";
+import ClientsPage from "./pages/agency/ClientsPage";
+import VendorsPage from "./pages/agency/VendorsPage";
+import TemplateMarketplace from "./pages/agency/TemplateMarketplace";
+import RevenueAnalytics from "./pages/agency/RevenueAnalytics";
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+
+// Create axios instance
+const api = axios.create({
+  baseURL: API,
+  withCredentials: true,
+});
+
+// Auth Context
+const AuthContext = createContext(null);
+
+export const useAuth = () => useContext(AuthContext);
+
+export { api, API, BACKEND_URL };
+
+// Auth Provider
+function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const checkAuth = useCallback(async () => {
+    try {
+      const response = await api.get("/auth/me");
+      setUser(response.data);
+    } catch (error) {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // CRITICAL: If returning from OAuth callback, skip the /me check.
+    // AuthCallback will exchange the session_id and establish the session first.
+    if (window.location.hash?.includes('session_id=')) {
+      setLoading(false);
+      return;
+    }
+    checkAuth();
+  }, [checkAuth]);
+
+  const login = () => {
+    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    const redirectUrl = window.location.origin + '/dashboard';
+    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+  };
+
+  const logout = async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+    setUser(null);
+    window.location.href = "/";
+  };
+
+  const refreshUser = async () => {
+    await checkAuth();
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, setUser, loading, login, logout, refreshUser }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+// Auth Callback Component
+function AuthCallback() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { setUser } = useAuth();
+  const hasProcessed = useRef(false);
+
+  useEffect(() => {
+    if (hasProcessed.current) return;
+    hasProcessed.current = true;
+
+    const processAuth = async () => {
+      const hash = location.hash;
+      const sessionId = hash.split('session_id=')[1]?.split('&')[0];
+
+      if (!sessionId) {
+        navigate('/');
+        return;
+      }
+
+      // Retry logic — Emergent auth server may need a moment to propagate the session
+      const maxRetries = 3;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const response = await api.post("/auth/session", { session_id: sessionId });
+          setUser(response.data);
+          navigate('/dashboard', { replace: true, state: { user: response.data } });
+          return;
+        } catch (error) {
+          console.error(`Auth attempt ${attempt}/${maxRetries} failed:`, error?.response?.status);
+          if (attempt < maxRetries) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+      }
+      // All retries exhausted
+      navigate('/');
+    };
+
+    processAuth();
+  }, [location, navigate, setUser]);
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-white">
+      <div className="text-center">
+        <div className="spinner mx-auto mb-4"></div>
+        <p className="text-[#141414b2]">Signing you in...</p>
+      </div>
+    </div>
+  );
+}
+
+// Protected Route
+function ProtectedRoute({ children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <div className="spinner"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/" state={{ from: location }} replace />;
+  }
+
+  return children;
+}
+
+// App Router
+function AppRouter() {
+  const location = useLocation();
+
+  // Check URL fragment for session_id synchronously during render
+  if (location.hash?.includes('session_id=')) {
+    return <AuthCallback />;
+  }
+
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/pricing" element={<Pricing />} />
+      <Route path="/payment-success" element={<PaymentSuccess />} />
+      <Route path="/contact" element={<Contact />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/use-cases" element={<UseCases />} />
+      <Route path="/roi-calculator" element={<ROICalculatorPage />} />
+      <Route path="/how-it-works" element={<HowItWorksPage />} />
+      <Route path="/case-studies" element={<CaseStudies />} />
+      <Route path="/integrations" element={<APIIntegrations />} />
+      <Route path="/how-it-works" element={<HowItWorks />} />
+      <Route
+        path="/dashboard"
+        element={
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/templates"
+        element={<Templates />}
+      />
+      <Route
+        path="/create/:templateId"
+        element={<CreateVideo />}
+      />
+      <Route path="/script-generator" element={<ProtectedRoute><ScriptGenerator /></ProtectedRoute>} />
+      <Route path="/character-generator" element={<ProtectedRoute><CharacterGenerator /></ProtectedRoute>} />
+      <Route path="/storyboard-maker" element={<ProtectedRoute><StoryboardMaker /></ProtectedRoute>} />
+      <Route
+        path="/generation/:generationId"
+        element={
+          <ProtectedRoute>
+            <GenerationProgress />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/output/:generationId"
+        element={
+          <ProtectedRoute>
+            <OutputScreen />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/library"
+        element={
+          <ProtectedRoute>
+            <MediaLibrary />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          <ProtectedRoute>
+            <Account />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Agency Mode Routes */}
+      <Route path="/agency" element={<AgencyLayout />}>
+        <Route index element={<AgencyDashboard />} />
+        <Route path="projects" element={<ProjectsList />} />
+        <Route path="projects/new" element={<NewProject />} />
+        <Route path="projects/:projectId" element={<ProjectView />} />
+        <Route path="clients" element={<ClientsPage />} />
+        <Route path="vendors" element={<VendorsPage />} />
+        <Route path="marketplace" element={<TemplateMarketplace />} />
+        <Route path="revenue" element={<RevenueAnalytics />} />
+      </Route>
+    </Routes>
+  );
+}
+
+function App() {
+  useEffect(() => {
+    const removeBadge = () => {
+      const badge = document.getElementById('emergent-badge');
+      if (badge) badge.remove();
+    };
+    removeBadge();
+    const interval = setInterval(removeBadge, 300);
+    const observer = new MutationObserver(removeBadge);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => { clearInterval(interval); observer.disconnect(); };
+  }, []);
+
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;

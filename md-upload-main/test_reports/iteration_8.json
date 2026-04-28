@@ -1,0 +1,124 @@
+{
+  "summary": "Completed testing of Reset Stage feature. All 19 backend API tests passed. Frontend UI verified: Reset Stage button visible on all 6 stages (brief, character, storyboard, script, production, delivery), confirmation dialog opens with proper warning text, Cancel and Delete Everything buttons work correctly.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Backend: Invalid stage name returns 400 with proper error message",
+    "Backend: Non-existent project returns 404",
+    "Backend: Brief reset endpoint returns 200 with updated project data",
+    "Backend: Brief data deleted after reset",
+    "Backend: Brief attachments deleted after reset",
+    "Backend: Brief comments deleted after reset",
+    "Backend: Character reset endpoint returns 200",
+    "Backend: Characters deleted after reset",
+    "Backend: Character comments deleted after reset",
+    "Backend: Storyboard reset endpoint returns 200",
+    "Backend: Storyboards deleted after reset",
+    "Backend: Storyboard references deleted after reset",
+    "Backend: Script reset endpoint returns 200",
+    "Backend: Scripts deleted after reset",
+    "Backend: Production reset endpoint returns 200",
+    "Backend: Production files deleted after reset",
+    "Backend: Delivery reset endpoint returns 200",
+    "Backend: Delivery reviews deleted after reset",
+    "Backend: Approval status reverted after reset",
+    "Frontend: Brief stage has Reset Stage button (data-testid='reset-stage-brief')",
+    "Frontend: Character stage has Reset Stage button (data-testid='reset-stage-character')",
+    "Frontend: Storyboard stage has Reset Stage button (data-testid='reset-stage-storyboard')",
+    "Frontend: Script stage has Reset Stage button (data-testid='reset-stage-script')",
+    "Frontend: Production stage has Reset Stage button (data-testid='reset-stage-production')",
+    "Frontend: Delivery stage has Reset Stage button (data-testid='reset-stage-delivery')",
+    "Frontend: Clicking Reset Stage opens confirmation dialog (data-testid='reset-confirm-dialog')",
+    "Frontend: Dialog contains warning text about permanent deletion",
+    "Frontend: Dialog has Cancel button (data-testid='reset-cancel')",
+    "Frontend: Dialog has Delete Everything button (data-testid='reset-confirm')",
+    "Frontend: Cancel button closes dialog without resetting"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_reset_stage.py",
+    "/app/test_reports/pytest/pytest_reset_stage_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Backend reset_stage endpoint correctly deletes all stage-specific data (briefs, characters, storyboards, scripts, production_files, delivery_reviews)",
+    "Backend correctly deletes comments for the reset stage",
+    "Backend correctly reverts approval status (approved=False, approved_by=None, approved_at=None, status='active')",
+    "Backend correctly sets current_stage to the reset stage",
+    "Frontend ResetStageButton component correctly uses data-testid attributes for testing",
+    "Frontend confirmation dialog has proper warning text about permanent deletion and no recovery",
+    "Frontend Cancel button correctly closes dialog without triggering reset",
+    "Frontend Delete Everything button correctly calls the reset API endpoint"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_reset_stage.py"
+  ],
+  "success_rate": {
+    "backend": "100% (19/19 tests passed)",
+    "frontend": "100% (all UI components verified working)"
+  },
+  "test_credentials": {
+    "session_token": "test_session_agency_1775713349835",
+    "user_id": "test-user-agency-1775713349835",
+    "project_id": "proj_efd172f2996d"
+  },
+  "seed_data_creation": "Created test brief during frontend testing to verify Reset Stage button visibility",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Reset Stage feature fully tested and working. All 6 stages have Reset Stage button with confirmation dialog. Test session token 'test_session_agency_1775713349835' is valid. Project proj_efd172f2996d has brief data (was reset and re-created during testing). Other stages (character, storyboard, script, production, delivery) were reset and are empty.",
+  "mocked_apis": {
+    "production_stage_video_generation": "MOCKED - Uses placeholder simulation delays"
+  },
+  "features_verified": {
+    "brief_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes briefs, brief_attachments, comments for brief, reverts approval"
+    },
+    "character_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes characters, comments for character, reverts approval"
+    },
+    "storyboard_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes storyboards, storyboard_references, comments for storyboard"
+    },
+    "script_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes scripts, comments for script"
+    },
+    "production_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes production_files, comments for production"
+    },
+    "delivery_reset": {
+      "status": "VERIFIED",
+      "details": "Deletes delivery_reviews, comments for delivery"
+    },
+    "invalid_stage_validation": {
+      "status": "VERIFIED",
+      "details": "Returns 400 for invalid stage names"
+    },
+    "approval_revert": {
+      "status": "VERIFIED",
+      "details": "After reset, project current_stage is set to the reset stage and approval is reverted"
+    },
+    "frontend_reset_buttons": {
+      "status": "VERIFIED",
+      "details": "All 6 stages have Reset Stage button with proper data-testid"
+    },
+    "frontend_confirmation_dialog": {
+      "status": "VERIFIED",
+      "details": "Dialog opens with warning text, has Cancel and Delete Everything buttons"
+    },
+    "frontend_cancel_button": {
+      "status": "VERIFIED",
+      "details": "Cancel button closes dialog without resetting"
+    }
+  }
+}

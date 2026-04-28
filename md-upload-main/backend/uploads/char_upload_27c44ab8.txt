@@ -1,0 +1,3 @@
+Character: TEST_Uploaded_Character
+Description: A character from uploaded file
+Traits: Bold, adventurous

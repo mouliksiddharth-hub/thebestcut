@@ -1,0 +1,57 @@
+{
+  "theme": "light",
+  "archetype": "invideo.io-inspired — Bold White Minimal",
+  "colors": {
+    "background": "#FFFFFF",
+    "surface": "#f2f1ee",
+    "surface_dark": "#1f1f1f",
+    "primary": "#141414",
+    "primary_muted": "rgba(20, 20, 20, 0.7)",
+    "primary_subtle": "#5d5d5d",
+    "accent": "#E63946",
+    "accent_hover": "#d62f3c",
+    "white": "#FFFFFF",
+    "border": "rgba(0, 0, 0, 0.06)",
+    "border_pill": "rgba(0, 0, 0, 0.15)"
+  },
+  "typography": {
+    "headings": "Inter, sans-serif — font-black (900) UPPERCASE tracking-tight",
+    "body": "Inter, sans-serif — font-normal (400)",
+    "mono": "Inter monospace fallback",
+    "letter_spacing": "-0.4px for body, -0.02em for headings"
+  },
+  "layout_rules": {
+    "spacing_system": "Generous. py-24 for sections, mb-16 for heading groups.",
+    "container": "max-w-[1400px] mx-auto px-6",
+    "heading_sizes": "92px/98px desktop-large, 80px/84px laptop, 60px/68px tablet, 48px/52px mobile"
+  },
+  "pages": {
+    "landing_page": {
+      "path": "/app/frontend/src/pages/LandingPage.jsx",
+      "sections": [
+        { "name": "Navigation", "style": "Fixed, bg-white, border-b border-black/[0.06]. Red accent CTA." },
+        { "name": "Hero", "style": "White bg. Massive uppercase heading. VideoText uses mix-blend-screen on white bg. Dark search bar rgba(45,45,45,0.85)." },
+        { "name": "Live Templates", "style": "White bg. Video cards with black video area, white info panel below." },
+        { "name": "Edit Like You Think", "style": "White bg. Dark command cards (#1f1f1f). Interactive tabs with typing animation." },
+        { "name": "Process Pipeline", "style": "White bg. Beige cards (#f2f1ee). Numbered steps." },
+        { "name": "Agency Mode", "style": "Dark section (#141414). Marquee images. White text. Red CTA." },
+        { "name": "Numbers", "style": "White bg. Large bold stats." },
+        { "name": "Final CTA", "style": "White bg. Massive heading. Red CTA button." },
+        { "name": "Footer", "style": "White bg. Subtle border-top." }
+      ]
+    }
+  },
+  "components": {
+    "buttons_primary": "bg-[#E63946] text-white rounded-full font-semibold hover:bg-[#d62f3c]",
+    "buttons_secondary": "bg-[#141414] text-white rounded-full font-semibold hover:bg-[#2d2d2d]",
+    "pills": "rounded-full border border-black/15 text-[#141414b2] hover:bg-gray-50",
+    "cards": "bg-[#f2f1ee] rounded-2xl p-8",
+    "dark_cards": "bg-[#1f1f1f] rounded-2xl text-white"
+  },
+  "technical_instructions": {
+    "fonts": "Inter loaded from Google Fonts (400,500,600,700,800,900) in index.html",
+    "css": "Use Tailwind. font-black for headings, uppercase, tracking-tight. letterSpacing: -0.4px for body.",
+    "animations": "Framer Motion for scroll reveal. react-fast-marquee for Agency Mode.",
+    "video_text": "mix-blend-screen on white bg with gradient fallback behind video"
+  }
+}

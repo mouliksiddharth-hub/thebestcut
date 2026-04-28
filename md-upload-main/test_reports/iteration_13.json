@@ -1,0 +1,170 @@
+{
+  "summary": "Completed comprehensive testing of Script Stage Revamp features. All 20 backend API tests passed. All frontend UI components verified working including: 4 action buttons (AI Generate, AI Enhance, Write Script, Upload File), Reference Scripts section, Write Script modal, version tabs with source labels, Compare mode, Line editing, Lock/Delete functionality.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Backend: Auth with session token returns 200",
+    "Backend: Project exists and accessible",
+    "Backend: GET /api/agency/projects/{id}/scripts returns list of scripts",
+    "Backend: POST /api/agency/projects/{id}/script/write creates script with source='manual'",
+    "Backend: POST /api/agency/projects/{id}/script/write without title auto-generates title",
+    "Backend: POST /api/agency/projects/{id}/script/write with empty text creates empty script",
+    "Backend: POST /api/agency/projects/{id}/script/upload creates script from file with source='uploaded'",
+    "Backend: POST /api/agency/projects/{id}/script/reference uploads reference with extracted text",
+    "Backend: GET /api/agency/projects/{id}/script/references returns list of references",
+    "Backend: POST /api/agency/projects/{id}/script/enhance creates enhanced version with source='ai_enhanced'",
+    "Backend: POST /api/agency/projects/{id}/script/enhance with invalid script_id returns 404",
+    "Backend: POST /api/agency/projects/{id}/script/generate creates AI script with source='ai_generated'",
+    "Backend: PUT /api/agency/projects/{id}/scripts/{script_id} updates lines (speaker, direction, etc.)",
+    "Backend: PUT /api/agency/projects/{id}/scripts/{script_id}/lock locks script as final",
+    "Backend: DELETE /api/agency/projects/{id}/scripts/{script_id} fails for locked script (400)",
+    "Backend: DELETE /api/agency/projects/{id}/scripts/{script_id} succeeds for unlocked script",
+    "Backend: DELETE /api/agency/projects/{id}/script/references/{ref_id} deletes reference",
+    "Backend: POST /api/agency/projects/{id}/script/write without auth returns 401",
+    "Backend: GET /api/agency/projects/{id}/scripts without auth returns 401",
+    "Backend: All scripts have valid source labels (ai_generated, ai_enhanced, uploaded, manual)",
+    "Frontend: Script Stage component renders with data-testid='script-stage'",
+    "Frontend: AI Generate button shows reference count '(2 ref)'",
+    "Frontend: Write Script button opens writer panel",
+    "Frontend: Upload File button visible with file input",
+    "Frontend: Upload Reference button visible in Reference Scripts section",
+    "Frontend: Reference scripts list shows 2 references with delete buttons",
+    "Frontend: Write Script modal has title input, text area, Save as Script button",
+    "Frontend: Version tabs show all versions with source labels: v10 (AI), v9 (Enhanced), v8 (File), v7 (Written)",
+    "Frontend: Compare mode activates and shows side-by-side view",
+    "Frontend: Version switching works between different script versions",
+    "Frontend: Reset Stage button visible",
+    "Frontend: No edit icon on locked script (correct behavior)",
+    "Frontend: Line editor opens on unlocked script with Speaker, Timing, Dialogue, Direction fields",
+    "Frontend: AI Enhance button visible on unlocked scripts",
+    "Frontend: Lock as Final Script button visible on unlocked scripts",
+    "Frontend: Delete button visible for owner's unlocked scripts"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_script_stage.py",
+    "/app/test_reports/pytest/pytest_script_stage.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Backend script endpoints correctly implement version tracking with auto-incrementing version numbers",
+    "Backend correctly extracts text from uploaded files (.txt, .pdf) and parses into lines",
+    "Backend AI Enhance uses GPT-4o-mini via Emergent LLM Key to format scripts with speakers, timing, directions",
+    "Backend AI Generate uses reference scripts as style guidance when available",
+    "Frontend ScriptStage.jsx correctly implements all 4 action modalities",
+    "Frontend correctly shows/hides AI Enhance button based on script lock status",
+    "Frontend version tabs correctly display source labels: (AI), (Enhanced), (File), (Written)",
+    "Frontend Compare mode correctly shows side-by-side script comparison",
+    "Frontend Line editor correctly shows all editable fields: Speaker, Timing, Dialogue, Direction",
+    "Frontend correctly prevents editing on locked scripts"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_script_stage.py"
+  ],
+  "success_rate": {
+    "backend": "100% (20/20 tests passed, 1 skipped)",
+    "frontend": "100% (all UI components verified working)"
+  },
+  "test_credentials": {
+    "session_token": "test_script_session_1775719117702",
+    "user_id": "test-script-1775719117702",
+    "project_id": "proj_test_script"
+  },
+  "seed_data_creation": "Test project has 10+ script versions (AI, Enhanced, File, Written) and 2 reference scripts from manual curl testing",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Script Stage Revamp fully tested and working. All 4 modalities (AI Generate, AI Enhance, Write Script, Upload File) work correctly. Reference scripts upload and display correctly. Version tabs show source labels. Compare mode, line editing, lock/delete all functional. Test session 'test_script_session_1775719117702' is valid. Project proj_test_script has rich test data.",
+  "mocked_apis": {
+    "has_mocked_apis": false,
+    "mocked_apis_list": [],
+    "note": "AI endpoints use real Emergent LLM Key (GPT-4o-mini)"
+  },
+  "features_verified": {
+    "script_write_api": {
+      "status": "VERIFIED",
+      "details": "POST /api/agency/projects/{id}/script/write creates script from typed text with source='manual'"
+    },
+    "script_upload_api": {
+      "status": "VERIFIED",
+      "details": "POST /api/agency/projects/{id}/script/upload creates script from file with source='uploaded'"
+    },
+    "script_reference_api": {
+      "status": "VERIFIED",
+      "details": "POST /api/agency/projects/{id}/script/reference uploads reference with text extraction"
+    },
+    "script_enhance_api": {
+      "status": "VERIFIED",
+      "details": "POST /api/agency/projects/{id}/script/enhance creates AI-enhanced version with source='ai_enhanced'"
+    },
+    "script_generate_api": {
+      "status": "VERIFIED",
+      "details": "POST /api/agency/projects/{id}/script/generate creates AI script using references as guidance"
+    },
+    "script_list_api": {
+      "status": "VERIFIED",
+      "details": "GET /api/agency/projects/{id}/scripts returns all versions sorted by version desc"
+    },
+    "script_update_api": {
+      "status": "VERIFIED",
+      "details": "PUT /api/agency/projects/{id}/scripts/{script_id} updates lines with speaker/dialogue/timing/direction"
+    },
+    "script_lock_api": {
+      "status": "VERIFIED",
+      "details": "PUT /api/agency/projects/{id}/scripts/{script_id}/lock locks as final, unlocks others"
+    },
+    "script_delete_api": {
+      "status": "VERIFIED",
+      "details": "DELETE /api/agency/projects/{id}/scripts/{script_id} works for unlocked, fails for locked"
+    },
+    "reference_list_api": {
+      "status": "VERIFIED",
+      "details": "GET /api/agency/projects/{id}/script/references returns all references"
+    },
+    "reference_delete_api": {
+      "status": "VERIFIED",
+      "details": "DELETE /api/agency/projects/{id}/script/references/{ref_id} deletes reference"
+    },
+    "frontend_action_buttons": {
+      "status": "VERIFIED",
+      "details": "All 4 buttons visible: AI Generate (with ref count), AI Enhance, Write Script, Upload File"
+    },
+    "frontend_reference_section": {
+      "status": "VERIFIED",
+      "details": "Reference Scripts section with Upload Reference button and reference list with delete"
+    },
+    "frontend_write_modal": {
+      "status": "VERIFIED",
+      "details": "Write Script modal opens with title input, text area, Save as Script button"
+    },
+    "frontend_version_tabs": {
+      "status": "VERIFIED",
+      "details": "Version tabs show source labels: (AI), (Enhanced), (File), (Written)"
+    },
+    "frontend_compare_mode": {
+      "status": "VERIFIED",
+      "details": "Compare button toggles side-by-side view of two script versions"
+    },
+    "frontend_line_editing": {
+      "status": "VERIFIED",
+      "details": "Click edit icon opens LineEditor with Speaker, Timing, Dialogue, Direction fields"
+    },
+    "frontend_lock_button": {
+      "status": "VERIFIED",
+      "details": "Lock as Final Script button visible on unlocked scripts, shows 'Locked as Final' when locked"
+    },
+    "frontend_delete_button": {
+      "status": "VERIFIED",
+      "details": "Delete button visible for owner's unlocked scripts, hidden for locked"
+    },
+    "frontend_reset_stage": {
+      "status": "VERIFIED",
+      "details": "Reset Stage button visible in Script card header"
+    }
+  }
+}

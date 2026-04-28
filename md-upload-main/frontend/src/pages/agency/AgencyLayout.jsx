@@ -1,0 +1,226 @@
+import { useState, useEffect, createContext, useContext } from "react";
+import { useNavigate, useLocation, Link, Outlet } from "react-router-dom";
+import { useAuth } from "../../App";
+import {
+  LayoutDashboard, FolderKanban, Users, UserCheck, Settings,
+  Plus, ChevronRight, Menu, X, LogOut, ShoppingBag, BarChart3, TrendingUp
+} from "lucide-react";
+
+const AgencyContext = createContext(null);
+export const useAgency = () => useContext(AgencyContext);
+
+export default function AgencyLayout() {
+  const { user, login, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [agency, setAgency] = useState(null);
+  const [agencyRole, setAgencyRole] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [showSetup, setShowSetup] = useState(false);
+  const [agencyName, setAgencyName] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const API = process.env.REACT_APP_BACKEND_URL;
+
+  useEffect(() => {
+    if (!user) return;
+    fetchAgency();
+  }, [user]);
+
+  const fetchAgency = async () => {
+    try {
+      const res = await fetch(`${API}/api/agency/me`, { credentials: "include" });
+      const data = await res.json();
+      if (data.agency) {
+        setAgency(data.agency);
+        setAgencyRole(data.role);
+      } else {
+        setShowSetup(true);
+      }
+    } catch (err) {
+      console.error("Failed to fetch agency:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const createAgency = async () => {
+    if (!agencyName.trim()) return;
+    try {
+      const res = await fetch(`${API}/api/agency/create`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ name: agencyName })
+      });
+      const data = await res.json();
+      setAgency(data);
+      setAgencyRole("admin");
+      setShowSetup(false);
+    } catch (err) {
+      console.error("Failed to create agency:", err);
+    }
+  };
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="card p-10 max-w-md w-full text-center">
+          <div className="w-16 h-16 bg-[#E63946]/20 rounded-2xl flex items-center justify-center mx-auto mb-6">
+            <FolderKanban className="w-8 h-8 text-[#E63946]" />
+          </div>
+          <h1 className="text-2xl font-bold mb-2">Agency Mode</h1>
+          <p className="text-[#141414b2] mb-8">
+            Manage projects, clients, vendors, and approvals in one structured pipeline.
+          </p>
+          <button onClick={login} className="btn-primary w-full py-4 text-lg" data-testid="agency-login-btn">
+            Sign in with Google
+          </button>
+          <a href="/" className="block mt-4 text-[#141414b2] hover:text-[#141414] text-sm transition-colors">
+            Back to Product Mode
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="spinner w-8 h-8"></div>
+      </div>
+    );
+  }
+
+  if (showSetup) {
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="card p-10 max-w-md w-full">
+          <h1 className="text-2xl font-bold mb-2">Create Your Agency</h1>
+          <p className="text-[#141414b2] mb-6">Set up your agency workspace to start managing projects.</p>
+          <input
+            type="text"
+            value={agencyName}
+            onChange={e => setAgencyName(e.target.value)}
+            placeholder="Agency name"
+            className="input-field w-full mb-4"
+            data-testid="agency-name-input"
+            onKeyDown={e => e.key === "Enter" && createAgency()}
+          />
+          <button onClick={createAgency} className="btn-primary w-full py-3" data-testid="create-agency-btn">
+            Create Agency
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems = [
+    { path: "/agency", icon: LayoutDashboard, label: "Dashboard", exact: true },
+    { path: "/agency/projects", icon: FolderKanban, label: "Projects" },
+    { path: "/agency/clients", icon: Users, label: "Clients" },
+    { path: "/agency/vendors", icon: UserCheck, label: "Vendors" },
+    { path: "/agency/marketplace", icon: ShoppingBag, label: "Marketplace" },
+    { path: "/agency/revenue", icon: BarChart3, label: "Revenue" },
+  ];
+
+  const isActive = (item) => {
+    if (item.exact) return location.pathname === item.path;
+    return location.pathname.startsWith(item.path);
+  };
+
+  return (
+    <AgencyContext.Provider value={{ agency, agencyRole, user, fetchAgency }}>
+      <div className="min-h-screen bg-white flex">
+        {/* Sidebar */}
+        <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#f2f1ee] border-r border-black/[0.06] transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static lg:flex-shrink-0`}>
+          <div className="flex flex-col h-full">
+            <div className="p-5 border-b border-black/[0.06]">
+              <Link to="/agency" className="flex items-center gap-2">
+                <div className="w-8 h-8 bg-[#E63946] rounded-lg flex items-center justify-center">
+                  <span className="text-white font-bold text-sm">TB</span>
+                </div>
+                <div>
+                  <p className="font-bold text-sm leading-tight">{agency?.name || "Agency"}</p>
+                  <p className="text-[#141414b2] text-xs">Agency Mode</p>
+                </div>
+              </Link>
+            </div>
+
+            <nav className="flex-1 p-3 space-y-1">
+              {navItems.map(item => (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setSidebarOpen(false)}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                    isActive(item)
+                      ? "bg-[#E63946]/10 text-[#E63946]"
+                      : "text-[#141414b2] hover:text-[#141414] hover:bg-black/[0.04]"
+                  }`}
+                  data-testid={`nav-${item.label.toLowerCase()}`}
+                >
+                  <item.icon className="w-5 h-5" />
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+
+            <div className="px-3 pb-1">
+              <Link
+                to="/dashboard"
+                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[#141414b2] hover:text-[#141414] hover:bg-black/[0.04] transition-colors border border-black/[0.06]"
+                data-testid="nav-user-dashboard"
+              >
+                <TrendingUp className="w-5 h-5" />
+                User Dashboard
+              </Link>
+            </div>
+
+            <div className="p-3 border-t border-black/[0.06]">
+              <div className="flex items-center gap-3 px-3 py-2">
+                {user.picture ? (
+                  <img src={user.picture} alt="" className="w-8 h-8 rounded-full" />
+                ) : (
+                  <div className="w-8 h-8 bg-[#E63946]/20 rounded-full flex items-center justify-center text-[#E63946] text-sm font-bold">
+                    {user.name?.[0] || "U"}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{user.name}</p>
+                  <p className="text-xs text-[#141414b2] truncate">{agencyRole}</p>
+                </div>
+                <button onClick={logout} className="text-[#141414b2] hover:text-[#141414]" data-testid="agency-logout-btn">
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {sidebarOpen && (
+          <div className="fixed inset-0 bg-black/20 z-30 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        )}
+
+        {/* Main content */}
+        <div className="flex-1 flex flex-col min-h-screen">
+          <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-xl border-b border-black/[0.06] px-6 py-4">
+            <div className="flex items-center justify-between">
+              <button className="lg:hidden" onClick={() => setSidebarOpen(true)}>
+                <Menu className="w-6 h-6" />
+              </button>
+              <div className="flex-1" />
+              <Link to="/agency/projects/new" className="btn-primary text-sm px-4 py-2 flex items-center gap-2" data-testid="new-project-btn">
+                <Plus className="w-4 h-4" /> New Project
+              </Link>
+            </div>
+          </header>
+
+          <main className="flex-1 p-6">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    </AgencyContext.Provider>
+  );
+}

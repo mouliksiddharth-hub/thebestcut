@@ -1,0 +1,143 @@
+{
+  "summary": "Completed testing of Timeline View feature for Agency Mode projects. All 16 backend API tests passed. Frontend UI verified: Pipeline/Timeline toggle visible in project header, TimelineView component renders with 6 stage tracks, color-coded labels matching STAGE_COLORS, event dots on mini-timeline bars, approved stages show green checkmark, current stage has ring highlight, summary badges show counts, clicking stage track expands event list, expanded events show title/detail/timestamp/actor, hovering event dots shows tooltip, switching back to Pipeline view works correctly.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Backend: GET /api/agency/projects/{id}/timeline returns 200 for valid project",
+    "Backend: Timeline response contains events array",
+    "Backend: Timeline response contains project data",
+    "Backend: Events are sorted chronologically by timestamp",
+    "Backend: Timeline includes project_created event",
+    "Backend: Timeline includes stage_approved events for approved stages (brief, character, storyboard)",
+    "Backend: Timeline includes brief_parsed event",
+    "Backend: Timeline includes upload events (character, production)",
+    "Backend: Timeline includes generation events (storyboard, script)",
+    "Backend: Timeline includes review events (delivery)",
+    "Backend: Actor names are resolved from user collection",
+    "Backend: Events have correct stage attribution (valid stages only)",
+    "Backend: Events have required fields (type, stage, title, timestamp)",
+    "Backend: Locked items have locked flag (character, storyboard, script)",
+    "Backend: Non-existent project returns 404",
+    "Backend: Unauthenticated request returns 401",
+    "Frontend: Pipeline/Timeline toggle visible in project header (data-testid='view-mode-toggle')",
+    "Frontend: Pipeline button exists (data-testid='view-mode-pipeline')",
+    "Frontend: Timeline button exists (data-testid='view-mode-timeline')",
+    "Frontend: Clicking Timeline shows TimelineView component (data-testid='timeline-view')",
+    "Frontend: 6 stage tracks visible (brief, character, storyboard, script, production, delivery)",
+    "Frontend: Stage tracks have color-coded dots matching STAGE_COLORS",
+    "Frontend: Approved stages (brief, character, storyboard) show green checkmark badge",
+    "Frontend: Current stage (script) has ring highlight",
+    "Frontend: Summary badges show upload count, AI count, comment count",
+    "Frontend: Clicking stage track expands to show event list (data-testid='timeline-events-{stage}')",
+    "Frontend: Expanded events show title, detail, timestamp, actor name",
+    "Frontend: Hovering event dots shows tooltip with event info",
+    "Frontend: Clicking Pipeline returns to pipeline/stage view",
+    "Regression: Pipeline view stage buttons visible after switching back from Timeline"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_timeline.py",
+    "/app/test_reports/pytest/pytest_timeline_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Backend get_project_timeline endpoint correctly aggregates events from: project, briefs, brief_attachments, characters, storyboards, storyboard_references, scripts, production_files, delivery_reviews, comments",
+    "Backend correctly sorts events chronologically by timestamp",
+    "Backend correctly resolves actor names from users collection using batch query",
+    "Backend correctly includes locked flag for character, storyboard, script items",
+    "Frontend TimelineView.jsx correctly uses STAGE_COLORS for color-coded labels",
+    "Frontend correctly calculates event positions on mini-timeline using getPosition() function",
+    "Frontend correctly shows summary badges (uploads, AI ops, comments) per stage",
+    "Frontend correctly shows green checkmark for approved stages",
+    "Frontend correctly shows ring highlight for current stage",
+    "Frontend correctly expands/collapses event list on stage track click",
+    "Frontend correctly shows tooltip on event dot hover with event info"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_timeline.py"
+  ],
+  "success_rate": {
+    "backend": "100% (16/16 tests passed)",
+    "frontend": "100% (all UI components verified working)"
+  },
+  "test_credentials": {
+    "session_token": "test_session_agency_1775713349835",
+    "user_id": "test-user-agency-1775713349835",
+    "project_id": "proj_efd172f2996d"
+  },
+  "seed_data_creation": "Used existing project with 13 events across all 6 stages (brief parsed + approved, character uploaded + locked + approved, 2 storyboards (1 locked) + approved, 2 scripts (1 locked), 1 production video, 2 delivery reviews)",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Timeline View feature fully tested and working. Test session token 'test_session_agency_1775713349835' is valid. Project proj_efd172f2996d has 13 events across all 6 stages. Timeline API returns events sorted chronologically with actor names resolved. Frontend shows Pipeline/Timeline toggle, 6 stage tracks with color-coded labels, event dots, summary badges, expandable event lists, and tooltips.",
+  "mocked_apis": {
+    "production_stage_video_generation": "MOCKED - Uses placeholder simulation delays"
+  },
+  "features_verified": {
+    "timeline_api": {
+      "status": "VERIFIED",
+      "details": "GET /api/agency/projects/{id}/timeline returns events array sorted chronologically with project data"
+    },
+    "timeline_event_types": {
+      "status": "VERIFIED",
+      "details": "Includes project_created, stage_approved, brief_parsed, uploads, generations, comments, reviews"
+    },
+    "actor_name_resolution": {
+      "status": "VERIFIED",
+      "details": "Actor names resolved from users collection using batch query"
+    },
+    "stage_attribution": {
+      "status": "VERIFIED",
+      "details": "All events have correct stage attribution (brief, character, storyboard, script, production, delivery)"
+    },
+    "pipeline_timeline_toggle": {
+      "status": "VERIFIED",
+      "details": "Toggle visible in project header with Pipeline and Timeline buttons"
+    },
+    "timeline_view_component": {
+      "status": "VERIFIED",
+      "details": "TimelineView component renders with 6 stage tracks"
+    },
+    "stage_track_colors": {
+      "status": "VERIFIED",
+      "details": "Stage tracks show color-coded labels matching STAGE_COLORS"
+    },
+    "event_dots": {
+      "status": "VERIFIED",
+      "details": "Event dots appear on mini-timeline bars at correct relative positions"
+    },
+    "approved_stage_checkmark": {
+      "status": "VERIFIED",
+      "details": "Approved stages show green checkmark badge"
+    },
+    "current_stage_highlight": {
+      "status": "VERIFIED",
+      "details": "Current stage has ring highlight"
+    },
+    "summary_badges": {
+      "status": "VERIFIED",
+      "details": "Summary badges show upload count, AI count, comment count"
+    },
+    "expandable_event_list": {
+      "status": "VERIFIED",
+      "details": "Clicking stage track expands to show event list"
+    },
+    "event_details": {
+      "status": "VERIFIED",
+      "details": "Expanded events show title, detail, timestamp, actor name"
+    },
+    "event_tooltip": {
+      "status": "VERIFIED",
+      "details": "Hovering event dots shows tooltip with event info"
+    },
+    "pipeline_view_regression": {
+      "status": "VERIFIED",
+      "details": "Pipeline view still works correctly after switching back from Timeline"
+    }
+  }
+}

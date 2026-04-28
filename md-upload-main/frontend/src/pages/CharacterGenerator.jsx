@@ -1,0 +1,177 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft, Loader, Zap, Download } from "lucide-react";
+import { api } from "../App";
+
+const ETHNICITIES = ["South Asian", "East Asian", "Caucasian", "African", "Latin American", "Middle Eastern", "Mixed"];
+const AGES = ["18-22", "23-28", "29-35", "36-45", "46+"];
+const GENDERS = ["Female", "Male", "Non-Binary"];
+const STYLES = ["Studio Portrait", "Cinematic", "Lifestyle", "Fashion Editorial"];
+const EXPRESSIONS = ["Confident", "Happy", "Serious", "Thoughtful", "Playful", "Neutral"];
+const ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+
+export default function CharacterGenerator() {
+  const navigate = useNavigate();
+  const [tab, setTab] = useState("realism");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({
+    ethnicity: "South Asian", age: "25", gender: "Female",
+    style: "Studio Portrait", expression: "Confident", aspect_ratio: "1:1",
+    brief: "",
+  });
+
+  const cost = tab === "realism" ? 200 : 300;
+
+  const generate = async () => {
+    setLoading(true); setError(""); setResult(null);
+    try {
+      const res = await api.post("/generators/character", { ...form, tab });
+      setResult(res.data);
+    } catch (e) {
+      setError(e.response?.data?.detail || "Generation failed");
+    } finally { setLoading(false); }
+  };
+
+  const Tile = ({ label, value, selected, onClick }) => (
+    <button onClick={onClick}
+      className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${selected ? "bg-[#141414] text-white border-[#141414]" : "bg-white text-[#141414b2] border-black/[0.08] hover:bg-[#f2f1ee]"}`}>
+      {label || value}
+    </button>
+  );
+
+  return (
+    <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-b border-black/[0.06]">
+        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
+          <button onClick={() => navigate("/dashboard")} className="p-2 rounded-lg hover:bg-black/[0.04]" data-testid="back-btn"><ArrowLeft className="w-5 h-5" /></button>
+          <div className="flex-1">
+            <h1 className="text-xl font-bold">Character Generator</h1>
+            <p className="text-sm text-[#141414b2]">Create hyper-realistic brand characters</p>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f2f1ee] text-sm font-semibold">
+            <Zap className="w-3.5 h-3.5 text-[#E63946]" /> {cost} credits
+          </div>
+        </div>
+      </header>
+
+      <main className="pt-24 pb-16 px-6 max-w-6xl mx-auto">
+        {/* Tabs */}
+        <div className="flex gap-2 mb-8 max-w-md" data-testid="char-tabs">
+          {[
+            { id: "realism", label: "Realism", sub: "200 credits", sample: "/samples/char_realism.png" },
+            { id: "hyperreal", label: "Hyper Realistic", sub: "300 credits", sample: "/samples/char_hyperreal.png" },
+          ].map(t => (
+            <button key={t.id} onClick={() => { setTab(t.id); setResult(null); }}
+              className={`flex-1 py-3 rounded-xl text-center transition-all border overflow-hidden ${tab === t.id ? "bg-[#141414] text-white border-[#141414]" : "bg-white text-[#141414b2] border-black/[0.06] hover:bg-[#f2f1ee]"}`}
+              data-testid={`tab-${t.id}`}>
+              <img src={t.sample} alt={t.label} className="w-full h-24 object-cover object-top mb-2" />
+              <p className="font-semibold text-sm">{t.label}</p>
+              <p className={`text-xs mt-0.5 ${tab === t.id ? "text-white/60" : "text-[#141414]/40"}`}>{t.sub}</p>
+            </button>
+          ))}
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-8">
+          {/* Left — Parameters */}
+          <div className="space-y-5">
+            <div>
+              <label className="text-sm font-semibold mb-2 block">Brief</label>
+              <textarea value={form.brief} onChange={e => setForm(f => ({ ...f, brief: e.target.value }))}
+                placeholder="Describe the character you need, e.g. 'A confident brand ambassador for a luxury skincare line...'"
+                rows={3} className="input-field resize-none" data-testid="brief-input" />
+            </div>
+
+            {[
+              { key: "ethnicity", label: "Ethnicity", options: ETHNICITIES },
+              { key: "gender", label: "Gender", options: GENDERS },
+              { key: "style", label: "Style", options: STYLES },
+              { key: "expression", label: "Expression", options: EXPRESSIONS },
+            ].map(({ key, label, options }) => (
+              <div key={key}>
+                <label className="text-sm font-semibold mb-2 block">{label}</label>
+                <div className="flex flex-wrap gap-2">
+                  {options.map(o => <Tile key={o} value={o} selected={form[key] === o} onClick={() => setForm(f => ({ ...f, [key]: o }))} />)}
+                </div>
+              </div>
+            ))}
+
+            <div>
+              <label className="text-sm font-semibold mb-2 block">Age</label>
+              <div className="flex flex-wrap gap-2">
+                {AGES.map(a => <Tile key={a} value={a} selected={form.age === a} onClick={() => setForm(f => ({ ...f, age: a }))} />)}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-sm font-semibold mb-2 block">Aspect Ratio</label>
+              <div className="flex flex-wrap gap-2">
+                {ASPECT_RATIOS.map(a => <Tile key={a} value={a} selected={form.aspect_ratio === a} onClick={() => setForm(f => ({ ...f, aspect_ratio: a }))} />)}
+              </div>
+            </div>
+
+            {error && <p className="text-sm text-[#E63946]" data-testid="error-msg">{error}</p>}
+
+            <button onClick={generate} disabled={loading}
+              className="btn-primary w-full py-4 flex items-center justify-center gap-2 disabled:opacity-50"
+              data-testid="generate-btn">
+              {loading ? <><Loader className="w-4 h-4 animate-spin" /> Generating 4 variations...</> : "Generate Character"}
+            </button>
+          </div>
+
+          {/* Right — Output grid */}
+          <div className="lg:col-span-2">
+            {result ? (
+              <div data-testid="char-output">
+                <div className="flex items-center justify-between mb-4">
+                  <p className="text-sm font-semibold">{result.images.length} Variations Generated</p>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-[#141414b2]">Credits: {result.credits_used} used | {result.credits_remaining} left</span>
+                    <button onClick={() => result.images.forEach((url, i) => { const a = document.createElement("a"); a.href = url; a.download = `character_v${i+1}.png`; a.target = "_blank"; a.click(); })}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141414] text-white text-xs font-medium hover:bg-[#2d2d2d]" data-testid="download-all-chars">
+                      <Download className="w-3.5 h-3.5" /> Download All
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {result.images.map((url, i) => (
+                    <div key={i} className="relative group rounded-xl overflow-hidden bg-[#f2f1ee] aspect-square">
+                      <img src={url} alt={`Variation ${i + 1}`} className="w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
+                        <a href={url} target="_blank" rel="noopener noreferrer"
+                          className="opacity-0 group-hover:opacity-100 px-4 py-2 rounded-full bg-white/90 text-xs font-semibold text-[#141414] flex items-center gap-1.5 transition-opacity">
+                          <Download className="w-3.5 h-3.5" /> Download
+                        </a>
+                      </div>
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/50 text-[10px] text-white font-medium">
+                        {["Talking Head", "Studio", "Cinematic", "Casual"][i]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-[#f2f1ee] rounded-2xl p-12 text-center min-h-[500px] flex flex-col items-center justify-center">
+                {loading ? (
+                  <>
+                    <Loader className="w-10 h-10 animate-spin text-[#E63946] mb-4" />
+                    <p className="text-[#141414b2] text-sm">Generating 4 character variations...</p>
+                    <p className="text-[#141414]/40 text-xs mt-1">This may take 30-60 seconds</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-16 h-16 rounded-2xl bg-[#141414]/5 flex items-center justify-center mb-4">
+                      <span className="text-2xl">AI</span>
+                    </div>
+                    <p className="text-[#141414b2] text-sm">Configure your character and hit generate</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
