@@ -20,12 +20,20 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 - All keys in `.env`: `GEMINI_API_KEY`, `FAL_KEY`, `RAZORPAY_KEY_ID/SECRET`, `SLACK_WEBHOOK_URL`.
 
 ### Storyboard pipeline — full overhaul
-- **Step 1 — Configure** (free): script + character ref + scene ref + (optional) moodboard generation from a base product image.
+- **Step 1 — Configure** (free): script + character ref + scene ref + (optional) moodboard generation from a base product image. **Brand Kits picker** at top — apply any saved kit in one click.
 - **Step 2 — Parse + Approve** (free): `POST /api/generators/storyboard/parse` returns a **Character Bible** JSON + per-panel prompts (3–10 panels, user-selected or Gemini auto-detected). User reviews/edits.
 - **Step 3 — Generate** (100cr/panel, ×2 with two-pass): `POST /api/generators/storyboard/generate-from-prompts` injects bible prefix into every panel, uses **shared seed**, multi-reference Kontext when both character+scene images are present.
 - **Step 4 — Reroll** (100cr): `POST /api/generators/storyboard/reroll-panel` re-renders a single panel.
-- **Moodboard**: `POST /api/generators/storyboard/moodboard` uses fal `openai/gpt-image-2/edit` with strong text-preservation prompting for product labels.
+- **Step 5 — Save as Brand Kit** (free): `POST /api/generators/brand-kits` persists Character Bible + character image + scene image + seed + style + aspect ratio under a name for one-click reuse.
+- **Moodboard** (async/poll, no proxy timeout): `POST /api/generators/storyboard/moodboard` deducts credits and returns a `job_id` instantly; `GET /api/generators/storyboard/moodboard/{job_id}` returns `processing | done | failed`. Auto-refunds on failure. Frontend polls every 4s up to 4 min.
 - **Two-pass refinement**: optional flag re-renders every panel anchored to panel #1 (style/grade lock).
+
+Brand Kit endpoints (full CRUD, scoped to user):
+- `POST /api/generators/brand-kits` create
+- `GET  /api/generators/brand-kits` list
+- `GET  /api/generators/brand-kits/{kit_id}` fetch
+- `PUT  /api/generators/brand-kits/{kit_id}` update
+- `DELETE /api/generators/brand-kits/{kit_id}` delete
 
 Consistency layers shipped:
 - P0 ✅ Character Bible JSON locked into every panel prompt

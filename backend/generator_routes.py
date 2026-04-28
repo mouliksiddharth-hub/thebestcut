@@ -264,7 +264,10 @@ async def upload_reference_image(request: Request, file: UploadFile = File(...))
     return {"file_url": file_url, "filename": fname}
 
 
-# ─── Moodboard (uses fal openai/gpt-image-2/edit) ───
+# ─── Moodboard (uses fal openai/gpt-image-2/edit) — async/poll pattern ───
+# gpt-image-2 typically takes 60-120s, exceeding the public proxy idle timeout.
+# We deduct credits up front, kick off the job in the background, and let the
+# frontend poll for status. On failure we refund automatically.
 
 class MoodboardRequest(BaseModel):
     base_image_url: str
@@ -272,33 +275,29 @@ class MoodboardRequest(BaseModel):
     preserve_label_text: bool = True
 
 
-@router.post("/storyboard/moodboard")
-async def generate_moodboard(req: MoodboardRequest, request: Request):
-    user = await get_user(request)
-    cost = CREDITS["moodboard"]
-    remaining = await check_and_deduct(user["user_id"], cost, "Storyboard Moodboard")
+def _moodboard_prompt(style_prompt: str, preserve_label_text: bool) -> str:
+    preserve = (
+        "Critical: every word, character, and graphic on the product packaging or labels must be preserved EXACTLY as in the source image — "
+        "do not paraphrase, translate, or stylize text. Maintain logo placement and typography pixel-faithfully. "
+    ) if preserve_label_text else ""
+    return (
+        f"Generate a moodboard style reference image. {preserve}"
+        f"Apply the following aesthetic direction while keeping the product itself unchanged: "
+        f"{style_prompt or 'cinematic editorial mood, soft natural lighting, premium magazine aesthetic'}. "
+        f"The output should look like a brand campaign mood reference."
+    )
 
+
+async def _moodboard_worker(job_id: str, user_id: str, base_image_url: str,
+                             prompt: str, cost: int):
+    """Run the long fal call in the background and write status to Mongo."""
     try:
         import fal_client
-
-        # Strong text-preservation prompt when product has labels
-        preserve = (
-            "Critical: every word, character, and graphic on the product packaging or labels must be preserved EXACTLY as in the source image — "
-            "do not paraphrase, translate, or stylize text. Maintain logo placement and typography pixel-faithfully. "
-        ) if req.preserve_label_text else ""
-
-        prompt = (
-            f"Generate a moodboard style reference image. {preserve}"
-            f"Apply the following aesthetic direction while keeping the product itself unchanged: "
-            f"{req.style_prompt or 'cinematic editorial mood, soft natural lighting, premium magazine aesthetic'}. "
-            f"The output should look like a brand campaign mood reference."
-        )
-
         handler = await fal_client.submit_async(
             "openai/gpt-image-2/edit",
             arguments={
                 "prompt": prompt,
-                "image_urls": [req.base_image_url],
+                "image_urls": [base_image_url],
                 "image_size": "auto",
                 "quality": "high",
             },
@@ -312,21 +311,87 @@ async def generate_moodboard(req: MoodboardRequest, request: Request):
                 url = result["image"].get("url") if isinstance(result["image"], dict) else result["image"]
 
         if not url:
-            await refund(user["user_id"], cost)
-            raise HTTPException(status_code=500, detail="Moodboard generation returned no image")
+            await _db.moodboard_jobs.update_one(
+                {"job_id": job_id},
+                {"$set": {"status": "failed", "error": "no image returned",
+                          "finished_at": datetime.now(timezone.utc).isoformat()}},
+            )
+            await refund(user_id, cost)
+            return
 
+        await _db.moodboard_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "done", "moodboard_url": url,
+                      "finished_at": datetime.now(timezone.utc).isoformat()}},
+        )
         await _db.generated_moodboards.insert_one({
-            "mb_id": uuid.uuid4().hex[:12], "user_email": user.get("email", ""),
-            "base_image_url": req.base_image_url, "style_prompt": req.style_prompt,
-            "moodboard_url": url, "credits_used": cost,
+            "mb_id": uuid.uuid4().hex[:12],
+            "user_id": user_id,
+            "job_id": job_id,
+            "base_image_url": base_image_url,
+            "moodboard_url": url,
+            "credits_used": cost,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-        return {"moodboard_url": url, "credits_used": cost, "credits_remaining": remaining}
-    except HTTPException:
-        raise
     except Exception as e:
-        await refund(user["user_id"], cost)
-        raise HTTPException(status_code=500, detail=f"Moodboard generation failed: {str(e)}")
+        await _db.moodboard_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "failed", "error": str(e)[:300],
+                      "finished_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        await refund(user_id, cost)
+
+
+@router.post("/storyboard/moodboard")
+async def start_moodboard(req: MoodboardRequest, request: Request):
+    """Kick off a moodboard generation. Returns immediately with a job_id."""
+    user = await get_user(request)
+    cost = CREDITS["moodboard"]
+    remaining = await check_and_deduct(user["user_id"], cost, "Storyboard Moodboard")
+
+    job_id = uuid.uuid4().hex[:16]
+    prompt = _moodboard_prompt(req.style_prompt, req.preserve_label_text)
+    await _db.moodboard_jobs.insert_one({
+        "job_id": job_id,
+        "user_id": user["user_id"],
+        "user_email": user.get("email", ""),
+        "status": "processing",
+        "base_image_url": req.base_image_url,
+        "style_prompt": req.style_prompt,
+        "preserve_label_text": req.preserve_label_text,
+        "credits_held": cost,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+    asyncio.create_task(
+        _moodboard_worker(job_id, user["user_id"], req.base_image_url, prompt, cost)
+    )
+
+    return {
+        "job_id": job_id,
+        "status": "processing",
+        "credits_used": cost,
+        "credits_remaining": remaining,
+        "poll_url": f"/api/generators/storyboard/moodboard/{job_id}",
+    }
+
+
+@router.get("/storyboard/moodboard/{job_id}")
+async def get_moodboard_status(job_id: str, request: Request):
+    """Poll moodboard job status."""
+    user = await get_user(request)
+    job = await _db.moodboard_jobs.find_one({"job_id": job_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "moodboard_url": job.get("moodboard_url"),
+        "error": job.get("error"),
+        "started_at": job.get("started_at"),
+        "finished_at": job.get("finished_at"),
+    }
+
 
 
 # ─── Parse script into Character Bible + per-panel prompts (FREE) ───
@@ -705,3 +770,100 @@ async def generate_storyboard_legacy(req: StoryboardLegacyRequest, request: Requ
 async def get_credits(request: Request):
     user = await get_user(request)
     return {"credits": user.get("credits", 0)}
+
+
+# ─────────────────────────────  BRAND KITS  ─────────────────────────
+# A Brand Kit captures everything needed to keep a recurring brand looking
+# identical across storyboards: character bible, character image, scene
+# image, locked seed, default style + aspect ratio.
+
+class BrandKitInput(BaseModel):
+    name: str
+    character_bible: Optional[CharacterBible] = None
+    character_image_url: str = ""
+    scene_image_url: str = ""
+    seed: Optional[int] = None
+    style: str = "Cinematic"
+    aspect_ratio: str = "16:9"
+    notes: str = ""
+
+
+@router.get("/brand-kits")
+async def list_brand_kits(request: Request):
+    user = await get_user(request)
+    kits = await _db.brand_kits.find(
+        {"user_id": user["user_id"]}, {"_id": 0}
+    ).sort("updated_at", -1).to_list(100)
+    return {"kits": kits}
+
+
+@router.get("/brand-kits/{kit_id}")
+async def get_brand_kit(kit_id: str, request: Request):
+    user = await get_user(request)
+    kit = await _db.brand_kits.find_one(
+        {"kit_id": kit_id, "user_id": user["user_id"]}, {"_id": 0}
+    )
+    if not kit:
+        raise HTTPException(status_code=404, detail="Brand kit not found")
+    return kit
+
+
+@router.post("/brand-kits")
+async def create_brand_kit(kit: BrandKitInput, request: Request):
+    user = await get_user(request)
+    if not kit.name.strip():
+        raise HTTPException(status_code=400, detail="Name required")
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "kit_id": uuid.uuid4().hex[:12],
+        "user_id": user["user_id"],
+        "name": kit.name.strip()[:80],
+        "character_bible": kit.character_bible.dict() if kit.character_bible else {},
+        "character_image_url": kit.character_image_url,
+        "scene_image_url": kit.scene_image_url,
+        "seed": kit.seed,
+        "style": kit.style,
+        "aspect_ratio": kit.aspect_ratio,
+        "notes": kit.notes[:500],
+        "created_at": now,
+        "updated_at": now,
+    }
+    await _db.brand_kits.insert_one(doc)
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+@router.put("/brand-kits/{kit_id}")
+async def update_brand_kit(kit_id: str, kit: BrandKitInput, request: Request):
+    user = await get_user(request)
+    existing = await _db.brand_kits.find_one(
+        {"kit_id": kit_id, "user_id": user["user_id"]}, {"_id": 0}
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="Brand kit not found")
+    update = {
+        "name": kit.name.strip()[:80],
+        "character_bible": kit.character_bible.dict() if kit.character_bible else {},
+        "character_image_url": kit.character_image_url,
+        "scene_image_url": kit.scene_image_url,
+        "seed": kit.seed,
+        "style": kit.style,
+        "aspect_ratio": kit.aspect_ratio,
+        "notes": kit.notes[:500],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await _db.brand_kits.update_one(
+        {"kit_id": kit_id, "user_id": user["user_id"]},
+        {"$set": update},
+    )
+    return {**existing, **update}
+
+
+@router.delete("/brand-kits/{kit_id}")
+async def delete_brand_kit(kit_id: str, request: Request):
+    user = await get_user(request)
+    res = await _db.brand_kits.delete_one(
+        {"kit_id": kit_id, "user_id": user["user_id"]}
+    )
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Brand kit not found")
+    return {"deleted": True, "kit_id": kit_id}

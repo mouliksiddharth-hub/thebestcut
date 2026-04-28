@@ -1,6 +1,6 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader, Zap, Download, Upload, X, ImageIcon, Sparkles, RefreshCw, Wand2, ChevronDown } from "lucide-react";
+import { ArrowLeft, Loader, Zap, Download, Upload, X, ImageIcon, Sparkles, RefreshCw, Wand2, ChevronDown, BookmarkPlus, FolderOpen, Trash2 } from "lucide-react";
 import { api } from "../App";
 
 const STYLES = ["Cinematic", "Illustrated", "Minimalist", "Comic Book", "Documentary"];
@@ -68,17 +68,32 @@ export default function StoryboardMaker() {
     }
   };
 
-  // ─── moodboard ───
+  // ─── moodboard (async — start, then poll status until done) ───
   const generateMoodboard = async () => {
     if (!moodbase?.file_url) { setError("Upload a base image first"); return; }
-    setMoodLoading(true); setError("");
+    setMoodLoading(true); setError(""); setMoodResult(null);
     try {
-      const res = await api.post("/generators/storyboard/moodboard", {
+      const start = await api.post("/generators/storyboard/moodboard", {
         base_image_url: moodbase.file_url,
         style_prompt: moodPrompt,
         preserve_label_text: true,
       });
-      setMoodResult(res.data);
+      const job_id = start.data.job_id;
+      const t0 = Date.now();
+      // Poll every 4s, up to 4 minutes
+      while (Date.now() - t0 < 240_000) {
+        await new Promise(r => setTimeout(r, 4000));
+        const s = await api.get(`/generators/storyboard/moodboard/${job_id}`);
+        if (s.data.status === "done") {
+          setMoodResult({ moodboard_url: s.data.moodboard_url, credits_used: start.data.credits_used });
+          return;
+        }
+        if (s.data.status === "failed") {
+          setError(s.data.error || "Moodboard failed");
+          return;
+        }
+      }
+      setError("Moodboard timed out (>4 min). Please try again.");
     } catch (e) {
       setError(e.response?.data?.detail || "Moodboard failed");
     } finally { setMoodLoading(false); }
@@ -219,6 +234,45 @@ export default function StoryboardMaker() {
         {step === 1 && (
           <div className="grid lg:grid-cols-3 gap-8" data-testid="step-configure">
             <div className="lg:col-span-2 space-y-6">
+
+              {/* Brand Kits picker */}
+              {brandKits.length > 0 && (
+                <div className="rounded-2xl border border-black/[0.08] p-4 bg-[#fbfaf7]" data-testid="brand-kits-bar">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <FolderOpen className="w-4 h-4 text-[#E63946]" />
+                      <p className="text-sm font-semibold">Brand Kits</p>
+                      <span className="text-[11px] text-[#141414]/50">{brandKits.length} saved</span>
+                    </div>
+                    <button onClick={() => setShowKitPicker(s => !s)}
+                      className="text-xs font-semibold underline text-[#E63946]" data-testid="toggle-kit-picker">
+                      {showKitPicker ? "Hide" : "Browse →"}
+                    </button>
+                  </div>
+                  {showKitPicker && (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
+                      {brandKits.map(k => (
+                        <div key={k.kit_id} className="relative rounded-xl border border-black/[0.06] bg-white p-3 group" data-testid={`kit-${k.kit_id}`}>
+                          <button onClick={() => applyKit(k)} className="w-full text-left">
+                            {k.character_image_url ? (
+                              <img src={k.character_image_url} alt="" className="w-full h-20 object-cover rounded-lg mb-2" />
+                            ) : (
+                              <div className="w-full h-20 rounded-lg bg-[#f2f1ee] mb-2 flex items-center justify-center text-[#141414]/30 text-xs">No char ref</div>
+                            )}
+                            <p className="text-sm font-semibold truncate">{k.name}</p>
+                            <p className="text-[10px] text-[#141414]/50 truncate">{k.style} · {k.aspect_ratio}{k.seed ? ` · seed ${String(k.seed).slice(0,6)}…` : ""}</p>
+                          </button>
+                          <button onClick={() => deleteKit(k.kit_id)}
+                            className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/40 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 flex items-center justify-center transition-opacity"
+                            data-testid={`kit-delete-${k.kit_id}`}>
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Script */}
               <div>
@@ -442,6 +496,11 @@ export default function StoryboardMaker() {
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-[#141414b2]">Credits: {result.credits_used} used | {result.credits_remaining} left</span>
+                <button onClick={() => setShowKitNameDialog(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-black/[0.08] text-xs font-medium hover:bg-[#fbfaf7]"
+                  data-testid="save-as-brand-kit">
+                  <BookmarkPlus className="w-3.5 h-3.5" /> Save as Brand Kit
+                </button>
                 <button onClick={() => result.panels.filter(p => p.image_url).forEach(p => { const a = document.createElement("a"); a.href = p.image_url; a.download = `storyboard_panel_${p.panel}.jpg`; a.target = "_blank"; a.click(); })}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141414] text-white text-xs font-medium hover:bg-[#2d2d2d]" data-testid="download-all-panels">
                   <Download className="w-3.5 h-3.5" /> Download All
@@ -490,6 +549,31 @@ export default function StoryboardMaker() {
                 data-testid="start-over">
                 Start a new storyboard
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Save-as-Brand-Kit dialog */}
+        {showKitNameDialog && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-6" onClick={() => setShowKitNameDialog(false)}>
+            <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()} data-testid="kit-name-dialog">
+              <p className="text-lg font-bold mb-1">Save as Brand Kit</p>
+              <p className="text-xs text-[#141414]/50 mb-4">
+                Stores the Character Bible, character & scene refs, seed {result?.seed}, style and aspect ratio. Reuse on the next storyboard for consistent branding.
+              </p>
+              <input type="text" value={kitName} onChange={e => setKitName(e.target.value)} autoFocus
+                placeholder="e.g. Acme Skincare — Q3"
+                className="input-field mb-4" data-testid="kit-name-input" />
+              {error && <p className="text-sm text-[#E63946] mb-2">{error}</p>}
+              <div className="flex gap-2 justify-end">
+                <button onClick={() => { setShowKitNameDialog(false); setKitName(""); setError(""); }}
+                  className="px-4 py-2 rounded-lg bg-white border border-black/[0.08] text-sm font-medium hover:bg-[#f2f1ee]">Cancel</button>
+                <button onClick={saveAsKit} disabled={savingKit}
+                  className="px-4 py-2 rounded-lg bg-[#141414] text-white text-sm font-semibold hover:bg-[#2d2d2d] disabled:opacity-50 flex items-center gap-1.5"
+                  data-testid="kit-name-save">
+                  {savingKit ? <><Loader className="w-3.5 h-3.5 animate-spin" /> Saving…</> : <><BookmarkPlus className="w-3.5 h-3.5" /> Save</>}
+                </button>
+              </div>
             </div>
           </div>
         )}
