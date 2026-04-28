@@ -794,17 +794,17 @@ export default function LandingPage() {
               ))}
             </div>
           </FadeIn>
+        </div>
 
-          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20">
-            <FadeIn delay={0.3}>
-              <button onClick={() => user ? navigate("/agency") : login()}
-                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors"
-                data-testid="agency-cta"
-                style={{ letterSpacing: "-0.4px" }}>
-                Explore Agency Mode <ArrowRight className="w-4 h-4" />
-              </button>
-            </FadeIn>
-          </div>
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20">
+          <FadeIn delay={0.3}>
+            <button onClick={() => user ? navigate("/agency") : login()}
+              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors"
+              data-testid="agency-cta"
+              style={{ letterSpacing: "-0.4px" }}>
+              Explore Agency Mode <ArrowRight className="w-4 h-4" />
+            </button>
+          </FadeIn>
         </div>
       </section>
 
