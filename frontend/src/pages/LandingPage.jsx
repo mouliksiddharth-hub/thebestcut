@@ -797,7 +797,7 @@ export default function LandingPage() {
 
           <FadeIn delay={0.3}>
             <button onClick={() => user ? navigate("/agency") : login()}
-              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors mt-24"
+              className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#E63946] text-white font-semibold text-sm hover:bg-[#d62f3c] transition-colors mt-16"
               data-testid="agency-cta"
               style={{ letterSpacing: "-0.4px" }}>
               Explore Agency Mode <ArrowRight className="w-4 h-4" />
