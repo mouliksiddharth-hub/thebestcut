@@ -238,7 +238,7 @@ export default function CreateVideo() {
       if (isUGCWithProduct) return true;  // product image is optional — n8n falls back to website scrape
       return formData.language !== "" && formData.gender !== "";
     }
-    if (step === 3 && isUGCWithProduct) return formData.language !== "" && formData.gender !== "";
+    if (step === 3 && isUGCWithProduct) return formData.gender !== "";
     return true;
   };
 
@@ -509,26 +509,28 @@ export default function CreateVideo() {
                 <User className="w-6 h-6 text-[#E63946]" />
               </div>
               <div>
-                <h2 className="text-2xl font-bold">Language & Voice</h2>
-                <p className="text-[#141414b2]">Choose language and presenter</p>
+                <h2 className="text-2xl font-bold">{isUGCWithProduct ? "Presenter" : "Language & Voice"}</h2>
+                <p className="text-[#141414b2]">{isUGCWithProduct ? "Choose the presenter" : "Choose language and presenter"}</p>
               </div>
             </div>
 
             <div className="space-y-8">
-              <div>
-                <label className="block text-sm font-medium mb-4">Language *</label>
-                <div className="grid grid-cols-2 gap-4">
-                  {[{ id: "english", label: "English" }, { id: "hindi", label: "Hindi" }].map((lang) => (
-                    <button key={lang.id} onClick={() => setFormData(prev => ({ ...prev, language: lang.id }))}
-                      className={`card p-4 text-center transition-all ${formData.language === lang.id ? "ring-2 ring-[#E63946] bg-[#E63946]/10" : "hover:bg-black/[0.04]"}`}
-                      data-testid={`language-${lang.id}`}
-                    >
-                      <span className="font-bold">{lang.label}</span>
-                      {formData.language === lang.id && <Check className="w-4 h-4 text-[#E63946] inline ml-2" />}
-                    </button>
-                  ))}
+              {!isUGCWithProduct && (
+                <div>
+                  <label className="block text-sm font-medium mb-4">Language *</label>
+                  <div className="grid grid-cols-2 gap-4">
+                    {[{ id: "english", label: "English" }, { id: "hindi", label: "Hindi" }].map((lang) => (
+                      <button key={lang.id} onClick={() => setFormData(prev => ({ ...prev, language: lang.id }))}
+                        className={`card p-4 text-center transition-all ${formData.language === lang.id ? "ring-2 ring-[#E63946] bg-[#E63946]/10" : "hover:bg-black/[0.04]"}`}
+                        data-testid={`language-${lang.id}`}
+                      >
+                        <span className="font-bold">{lang.label}</span>
+                        {formData.language === lang.id && <Check className="w-4 h-4 text-[#E63946] inline ml-2" />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium mb-4">Presenter Gender *</label>
@@ -595,10 +597,12 @@ export default function CreateVideo() {
                 </div>
               )}
 
-              <div>
-                <p className="text-sm text-[#141414b2]">Language</p>
-                <p className="font-medium capitalize">{formData.language}</p>
-              </div>
+              {!isUGCWithProduct && (
+                <div>
+                  <p className="text-sm text-[#141414b2]">Language</p>
+                  <p className="font-medium capitalize">{formData.language}</p>
+                </div>
+              )}
               <div>
                 <p className="text-sm text-[#141414b2]">Presenter</p>
                 <p className="font-medium capitalize">{formData.gender}</p>
@@ -612,7 +616,7 @@ export default function CreateVideo() {
                 </div>
               )}
 
-              {formData.logo_url && !isUGCWithProduct && (
+              {formData.logo_url && (
                 <div>
                   <p className="text-sm text-[#141414b2] mb-2">Logo</p>
                   <div className="inline-block rounded-lg border border-black/[0.06] p-2" style={{ backgroundImage: "linear-gradient(45deg, #2a2a3e 25%, transparent 25%), linear-gradient(-45deg, #2a2a3e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2a3e 75%), linear-gradient(-45deg, transparent 75%, #2a2a3e 75%)", backgroundSize: "12px 12px", backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0px" }}>
