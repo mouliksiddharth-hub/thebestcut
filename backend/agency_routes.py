@@ -25,6 +25,90 @@ def init(database, llm_key, uploads_dir):
     EMERGENT_LLM_KEY = llm_key
     UPLOADS_DIR = uploads_dir
 
+
+# ============ CREDIT GATING ============
+# Every AI / image / render action in Agency Mode costs credits. Non-admin
+# users without enough credits are blocked with HTTP 402 before any
+# expensive work starts. Admins (from ADMIN_EMAILS env) bypass all charges.
+# Non-generative actions (uploads, approvals, comments, lists, PUTs) remain free.
+
+_ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in os.environ.get("ADMIN_EMAILS", "").split(",")
+    if e.strip()
+}
+
+AGENCY_COSTS = {
+    # Brief stage
+    "brief_parse":                    50,
+    "brief_reference_video":          100,
+    "brief_brand_guidelines_parse":   50,
+    "brief_brand_guidelines_summary": 50,
+    # Character stage
+    "character_ai_suggest":           100,
+    "character_guide_write":          100,
+    "character_guide_upload_parse":   100,
+    "character_guide_enhance":        100,
+    # Script stage
+    "script_upload_parse":            50,
+    "script_write":                   100,
+    "script_enhance":                 100,
+    "script_generate":                200,
+    # Storyboard stage
+    "storyboard_generate":            500,
+    # PM / feedback assistants
+    "pm_chat":                        10,
+    "feedback_summary":               50,
+}
+
+
+def _is_admin(user: dict) -> bool:
+    return (user.get("email") or "").lower() in _ADMIN_EMAILS
+
+
+async def _charge_or_block(user: dict, action_key: str) -> int:
+    """Validate & deduct credits for an Agency action. Raises 402 if the user
+    can't afford it. Admins bypass entirely (returns 0). Returns the cost
+    deducted so callers can refund via `_refund()` on failure."""
+    if _is_admin(user):
+        return 0
+    cost = AGENCY_COSTS.get(action_key, 0)
+    if cost <= 0:
+        return 0
+    # Re-read the user to avoid stale credit values inside this request
+    fresh = await db.users.find_one(
+        {"user_id": user["user_id"]},
+        {"_id": 0, "credits": 1, "credits_remaining": 1},
+    ) or {}
+    available = fresh.get("credits_remaining")
+    if available is None:
+        available = fresh.get("credits", 0) or 0
+    if available < cost:
+        raise HTTPException(
+            status_code=402,
+            detail=(f"Insufficient credits. '{action_key}' costs {cost} credits, "
+                    f"you have {available}. Top up to continue."),
+        )
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$inc": {"credits": -cost, "credits_remaining": -cost},
+         "$push": {"credit_history": {
+             "amount": -cost,
+             "description": f"Agency · {action_key}",
+             "timestamp": datetime.now(timezone.utc).isoformat(),
+         }}},
+    )
+    return cost
+
+
+async def _refund(user: dict, cost: int):
+    """Refund a previously-deducted charge (e.g. after an LLM/fal failure)."""
+    if cost > 0 and not _is_admin(user):
+        await db.users.update_one(
+            {"user_id": user["user_id"]},
+            {"$inc": {"credits": cost, "credits_remaining": cost}},
+        )
+
 # ============ MODELS ============
 
 PIPELINE_STAGES = ["brief", "script", "character", "storyboard", "production", "delivery"]
@@ -203,6 +287,7 @@ async def submit_brief(project_id: str, req: BriefSubmitRequest, request: Reques
     ai_summary = ""
     
     if EMERGENT_LLM_KEY:
+        await _charge_or_block(user, 'brief_parse')
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
@@ -358,6 +443,7 @@ async def upload_brand_guidelines(project_id: str, request: Request, file: Uploa
     # If text-readable, generate AI summary
     ai_summary = ""
     if ext in ["txt"] and EMERGENT_LLM_KEY:
+        await _charge_or_block(user, 'brief_brand_guidelines_parse')
         try:
             text_content = content.decode("utf-8", errors="ignore")[:3000]
             chat = LlmChat(
@@ -405,6 +491,7 @@ async def summarize_brand_guidelines(project_id: str, request: Request):
     if not manual_text and not EMERGENT_LLM_KEY:
         raise HTTPException(status_code=400, detail="Provide text or enable AI")
     
+    await _charge_or_block(user, 'brief_brand_guidelines_summary')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -531,6 +618,7 @@ async def ai_suggest_character(project_id: str, character_id: str, request: Requ
     body = await request.json()
     feedback = body.get("feedback", "")
     
+    await _charge_or_block(user, 'character_ai_suggest')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -628,6 +716,7 @@ async def write_character_guide(project_id: str, body: WriteGuideRequest, reques
     # AI-format into proper character breakdown
     formatted = body.content
     if body.content.strip():
+        await _charge_or_block(user, 'character_guide_write')
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
@@ -716,6 +805,7 @@ async def upload_character_guide(project_id: str, request: Request):
     # AI-format
     formatted = extracted
     if extracted.strip():
+        await _charge_or_block(user, 'character_guide_upload_parse')
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
@@ -779,6 +869,7 @@ async def enhance_character_guide(project_id: str, request: Request):
     brief = await db.briefs.find_one({"project_id": project_id}, {"_id": 0})
     brief_context = brief.get("parsed_data", {}) if brief else {}
 
+    await _charge_or_block(user, 'character_guide_enhance')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -1297,6 +1388,7 @@ async def generate_storyboard(project_id: str, request: Request):
     char_context = [{"version": c.get("version"), "notes": c.get("notes"), "tags": c.get("tags")} for c in characters]
     ref_context = [{"scene": r.get("scene_number"), "description": r.get("description", "")} for r in references] if references else []
     
+    await _charge_or_block(user, 'storyboard_generate')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -1713,6 +1805,7 @@ async def upload_script_file(project_id: str, request: Request):
     # AI-format extracted text into proper script structure
     lines = []
     if extracted.strip():
+        await _charge_or_block(user, 'script_upload_parse')
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
@@ -1784,6 +1877,7 @@ async def write_script(project_id: str, body: WriteScriptRequest, request: Reque
     # AI-format typed text into proper script structure
     lines = []
     if body.text.strip():
+        await _charge_or_block(user, 'script_write')
         try:
             chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
@@ -1856,6 +1950,7 @@ async def enhance_script(project_id: str, body: EnhanceScriptRequest, request: R
 
     raw_text = "\n".join(line.get("dialogue", "") for line in script.get("lines", []))
 
+    await _charge_or_block(user, 'script_enhance')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -1938,6 +2033,7 @@ async def generate_script(project_id: str, request: Request):
     ref_section = f"\nREFERENCE SCRIPTS (use these as style/tone/structure guidance):\n{ref_context}" if ref_context else ""
     sb_section = f"Storyboard scenes: {json.dumps(sb_context.get('scenes', []))}" if sb_context.get('scenes') else "No storyboard yet."
 
+    await _charge_or_block(user, 'script_generate')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -2620,6 +2716,7 @@ async def generate_feedback_summary(project_id: str, request: Request):
     
     comments_text = "\n".join([f"[{c.get('stage', '')}] {c.get('author_name', '')}: {c.get('text', '')}" for c in comments])
     
+    await _charge_or_block(user, 'feedback_summary')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
@@ -2695,6 +2792,7 @@ Your job:
 - Be concise, actionable, and professional
 - When suggesting next steps, be specific about which stage needs attention"""
 
+    await _charge_or_block(user, 'pm_chat')
     try:
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
