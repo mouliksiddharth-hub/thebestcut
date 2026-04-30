@@ -38,7 +38,8 @@ export default function CreateVideo() {
     language: "english",
     gender: "female",
     product_image_url: "",
-    ...(templateId !== "ugc_with_product" ? { slate_bg_color: "", logo_url: "" } : {})
+    logo_url: "",
+    ...(templateId !== "ugc_with_product" ? { slate_bg_color: "" } : {})
   });
 
   useEffect(() => {
@@ -554,8 +555,8 @@ export default function CreateVideo() {
                 </div>
               )}
 
-              {/* Logo — shown on UGC Without Product only */}
-              {!isUGCWithProduct && <LogoSection />}
+              {/* Logo — shown on both templates */}
+              <LogoSection />
             </div>
           </div>
         )}
