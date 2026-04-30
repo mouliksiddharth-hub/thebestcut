@@ -235,7 +235,7 @@ export default function CreateVideo() {
   const canProceed = () => {
     if (step === 1) return formData.brand_brief.trim() !== "" && formData.website.trim() !== "";
     if (step === 2) {
-      if (isUGCWithProduct) return formData.product_image_url.trim() !== "";
+      if (isUGCWithProduct) return true;  // product image is optional — n8n falls back to website scrape
       return formData.language !== "" && formData.gender !== "";
     }
     if (step === 3 && isUGCWithProduct) return formData.language !== "" && formData.gender !== "";
