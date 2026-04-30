@@ -25,6 +25,7 @@ import APIIntegrations from "./pages/APIIntegrations";
 import ScriptGenerator from "./pages/ScriptGenerator";
 import CharacterGenerator from "./pages/CharacterGenerator";
 import StoryboardMaker from "./pages/StoryboardMaker";
+import CreditPaywall from "./components/CreditPaywall";
 
 // Agency Pages
 import AgencyLayout from "./pages/agency/AgencyLayout";
@@ -188,7 +189,8 @@ function AppRouter() {
   }
 
   return (
-    <Routes>
+    <>
+      <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/payment-success" element={<PaymentSuccess />} />
@@ -265,6 +267,8 @@ function AppRouter() {
         <Route path="revenue" element={<RevenueAnalytics />} />
       </Route>
     </Routes>
+    <CreditPaywall />
+    </>
   );
 }
 
@@ -276,6 +280,22 @@ function App() {
     };
     removeBadge();
     const interval = setInterval(removeBadge, 300);
+    const observer = new MutationObserver(removeBadge);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => { clearInterval(interval); observer.disconnect(); };
+  }, []);
+
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
+nst interval = setInterval(removeBadge, 300);
     const observer = new MutationObserver(removeBadge);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => { clearInterval(interval); observer.disconnect(); };
