@@ -1269,9 +1269,10 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    allow_origin_regex=".*",   # credentials + wildcard origins require regex (see CORS spec)
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],      # ensure CORS headers present on 401/403/500 responses too
 )
 
 @app.on_event("shutdown")

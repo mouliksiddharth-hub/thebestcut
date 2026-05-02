@@ -26,6 +26,8 @@ import ScriptGenerator from "./pages/ScriptGenerator";
 import CharacterGenerator from "./pages/CharacterGenerator";
 import StoryboardMaker from "./pages/StoryboardMaker";
 import CreditPaywall from "./components/CreditPaywall";
+import AuthGuard from "./components/AuthGuard";
+import LoginPage from "./pages/LoginPage";
 
 // Agency Pages
 import AgencyLayout from "./pages/agency/AgencyLayout";
@@ -46,6 +48,27 @@ const api = axios.create({
   baseURL: API,
   withCredentials: true,
 });
+
+// Global 401 & 402 handlers. Any endpoint that returns 401 (unauthenticated)
+// fires an event <AuthGuard /> listens for → redirects to /login preserving
+// the page the user came from. 402 (insufficient credits) fires a separate
+// event <CreditPaywall /> reacts to. Centralized so no page has to implement either.
+api.interceptors.response.use(
+  (r) => r,
+  (error) => {
+    const status = error?.response?.status;
+    if (status === 401) {
+      window.dispatchEvent(new CustomEvent("auth:unauthorized"));
+    } else if (status === 402) {
+      window.dispatchEvent(
+        new CustomEvent("creditpaywall", {
+          detail: { message: error.response.data?.detail },
+        })
+      );
+    }
+    return Promise.reject(error);
+  }
+);
 
 // Auth Context
 const AuthContext = createContext(null);
@@ -80,9 +103,10 @@ function AuthProvider({ children }) {
     checkAuth();
   }, [checkAuth]);
 
-  const login = () => {
+  const login = (from) => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + '/dashboard';
+    const target = (from && from.startsWith("/")) ? from : "/dashboard";
+    const redirectUrl = window.location.origin + target;
     window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
   };
 
@@ -173,7 +197,8 @@ function ProtectedRoute({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/" state={{ from: location }} replace />;
+    const from = location.pathname + location.search;
+    return <Navigate to={`/login?from=${encodeURIComponent(from)}`} state={{ from: location }} replace />;
   }
 
   return children;
@@ -192,6 +217,7 @@ function AppRouter() {
     <>
       <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/payment-success" element={<PaymentSuccess />} />
       <Route path="/contact" element={<Contact />} />
@@ -213,11 +239,11 @@ function AppRouter() {
       />
       <Route
         path="/templates"
-        element={<Templates />}
+        element={<ProtectedRoute><Templates /></ProtectedRoute>}
       />
       <Route
         path="/create/:templateId"
-        element={<CreateVideo />}
+        element={<ProtectedRoute><CreateVideo /></ProtectedRoute>}
       />
       <Route path="/script-generator" element={<ProtectedRoute><ScriptGenerator /></ProtectedRoute>} />
       <Route path="/character-generator" element={<ProtectedRoute><CharacterGenerator /></ProtectedRoute>} />
@@ -256,7 +282,7 @@ function AppRouter() {
       />
 
       {/* Agency Mode Routes */}
-      <Route path="/agency" element={<AgencyLayout />}>
+      <Route path="/agency" element={<ProtectedRoute><AgencyLayout /></ProtectedRoute>}>
         <Route index element={<AgencyDashboard />} />
         <Route path="projects" element={<ProjectsList />} />
         <Route path="projects/new" element={<NewProject />} />
@@ -267,6 +293,7 @@ function AppRouter() {
         <Route path="revenue" element={<RevenueAnalytics />} />
       </Route>
     </Routes>
+    <AuthGuard />
     <CreditPaywall />
     </>
   );
