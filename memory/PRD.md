@@ -14,6 +14,21 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### URGENT: OAuth redirect loop fix (Feb 2026)
+The previous dashboard-loop fix was too aggressive — it treated routine `/auth/me` 401 probes (normal for unauthed users on app load) the same as genuine auth failures, so the circuit breaker would clear user state mid-OAuth, bouncing users back to login after successful Google sign-in.
+
+Four surgical defenses added on top:
+1. **Soft auth probe whitelist** in axios interceptor (`/auth/me`, `/auth/session`, `/auth/logout`) — their 401s are expected during probing and OAuth exchange. They surface to the caller's `.catch` but do NOT fire `auth:unauthorized`, NOT bump the circuit breaker, NOT abort in-flight requests.
+2. **OAuth-in-progress skip** — if `window.location.hash` contains `session_id=`, the interceptor skips redirect logic entirely. AuthGuard also no-ops under this condition, so the OAuth callback can complete without being interrupted.
+3. **Module-level `processedSessionIds` Set** in `AuthCallback` — survives React StrictMode double-mount (useRef gets fresh instances per mount; module state doesn't). Prevents the 2nd exchange attempt from 401-ing if Emergent invalidates the session_id after first use.
+4. **Post-exchange `refreshUser()` call** — after `/auth/session` returns 200, AuthCallback calls `refreshUser()` (which hits `/auth/me` with the fresh cookie) to confirm context is in sync before navigating to `/dashboard`.
+
+Verified end-to-end via Playwright:
+- Unauthed `/dashboard` → 0 stats calls, 4 /me probes (StrictMode × 2 pages), clean redirect to `/login`
+- `/login` direct → 2 /me probes, no loop
+- OAuth callback (`/dashboard#session_id=...`) → 3 session exchange attempts, URL preserved during processing, "Signing you in..." spinner shows, NO premature redirect
+- Authenticated admin → 1 stats call, dashboard renders with "Welcome back, Nitin!", Admin plan, 999999999 credits
+
 ### CRITICAL BUG FIX: Dashboard infinite 401 loop (Feb 2026)
 Symptom: `/dashboard` fired 131+ requests to `/api/dashboard/stats`, all 401, never rendered. Root cause: no circuit breaker in axios interceptor + component-level effect retrying on auth failure.
 

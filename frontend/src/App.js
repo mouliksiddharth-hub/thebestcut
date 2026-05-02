@@ -50,41 +50,45 @@ const api = axios.create({
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
-// 401 & 402 GLOBAL HANDLER  — HARDENED AGAINST INFINITE RETRY LOOPS.
+// 401 & 402 GLOBAL HANDLER — HARDENED AGAINST INFINITE RETRY LOOPS **AND**
+// OVER-AGGRESSIVE REDIRECTS DURING OAUTH.
 //
-//   • Single event fire: once a 401 is seen, `unauthorizedFired` flips to true
-//     and no further 401s are dispatched until the app navigates away from the
-//     failing page. Prevents the 131-request dashboard meltdown we saw.
+// Two request classes behave VERY differently:
 //
-//   • Circuit breaker: per-URL consecutive-401 counter. If the SAME endpoint
-//     401s ≥ 2 times in a row we hard-redirect to /login immediately, bypassing
-//     the event bus entirely. Catches any future component that re-fires a
-//     failed call in a render loop.
+//   SOFT AUTH PROBES — /auth/me, /auth/session, /auth/logout
+//     These 401 routinely (checking if user is logged in, OAuth exchange in
+//     progress, etc). A 401 here is NOT a "you got kicked out" event. We
+//     surface the error to the caller (AuthProvider / AuthCallback handle
+//     their own retry/setUser(null) logic) but do NOT fire
+//     `auth:unauthorized`, do NOT bump the circuit breaker, do NOT abort
+//     in-flight requests. Fixes the OAuth redirect loop where a 401 on the
+//     initial /auth/me probe was clearing state between Google → callback.
 //
-//   • Axios does NOT retry 401s — we reject every failed response so `.catch()`
-//     runs in the caller's component (important: this lets the caller's
-//     `finally { setLoading(false) }` execute, so no "spinner forever").
-//
-//   • Explicit cancellation: every new request gets tagged so that after an
-//     unauthorized event we can reject any in-flight requests immediately
-//     instead of letting them 401 one by one.
+//   HARD AUTH FAILURES — every other endpoint (/dashboard/stats, /agency/*)
+//     If these 401, the user's session is genuinely dead. Fire
+//     `auth:unauthorized` once so AuthGuard can redirect; if the SAME hard
+//     endpoint 401s ≥ 2 times in a row we hard-redirect to /login as a
+//     nuclear circuit breaker.
 // ──────────────────────────────────────────────────────────────────────────────
+const SOFT_AUTH_URLS = ["/auth/me", "/auth/session", "/auth/logout"];
+const isSoftAuthUrl = (url) => SOFT_AUTH_URLS.some((p) => url.includes(p));
+
 let unauthorizedFired = false;
 const unauthorizedCounts = new Map(); // url → consecutive-401 count
 const UNAUTHORIZED_CIRCUIT_BREAKER = 2;
 
-// Called by AuthProvider after it clears its user state — re-arm so a fresh
-// login attempt can re-trigger the flow on its own 401.
+// Called after a successful login so the circuit-breaker state is clean for
+// the fresh session (otherwise a pre-login 401 would still block requests).
 export const resetAuthCircuitBreaker = () => {
   unauthorizedFired = false;
   unauthorizedCounts.clear();
 };
 
 api.interceptors.request.use((config) => {
-  // Short-circuit: after a 401, don't even let new requests go out for the
-  // SAME page — they'll just 401 again and spam the network tab.
-  if (unauthorizedFired) {
-    // Adapt to a canceled request so .catch() fires cleanly in the caller.
+  // Short-circuit: after a hard-401 has fired, don't let new non-auth
+  // requests go out — they'll just 401 again. Auth probes are always allowed
+  // through so AuthProvider/AuthCallback can still probe / exchange.
+  if (unauthorizedFired && !isSoftAuthUrl(config.url || "")) {
     const controller = new AbortController();
     controller.abort();
     config.signal = controller.signal;
@@ -94,7 +98,6 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (r) => {
-    // Any 2xx on an endpoint resets its 401 counter.
     const url = r.config?.url || "";
     unauthorizedCounts.delete(url);
     return r;
@@ -104,7 +107,16 @@ api.interceptors.response.use(
     const url = error?.config?.url || "";
 
     if (status === 401) {
-      // Circuit-breaker: same endpoint 401-ing repeatedly → hard redirect.
+      // OAuth-probe 401s are EXPECTED and routine — do not trigger redirect
+      // machinery. Let the caller (.catch) handle it normally.
+      if (isSoftAuthUrl(url)) {
+        return Promise.reject(error);
+      }
+      // OAuth in progress: don't fight the callback with a redirect.
+      if (typeof window !== "undefined" && window.location.hash?.includes("session_id=")) {
+        return Promise.reject(error);
+      }
+
       const n = (unauthorizedCounts.get(url) || 0) + 1;
       unauthorizedCounts.set(url, n);
 
@@ -116,8 +128,6 @@ api.interceptors.response.use(
       if (n >= UNAUTHORIZED_CIRCUIT_BREAKER &&
           window.location.pathname !== "/login" &&
           window.location.pathname !== "/") {
-        // Nuclear option — kills all React state, pending requests, and re-
-        // mounts the app at /login. Prevents any future loop on this page.
         const from = window.location.pathname + window.location.search;
         window.location.replace(`/login?from=${encodeURIComponent(from)}`);
       }
@@ -211,16 +221,17 @@ function AuthProvider({ children }) {
 }
 
 // Auth Callback Component
+// Module-level guard — survives React StrictMode double-mount (useRef gets a
+// fresh instance per mount, so we need a module-scoped Set to truly dedupe
+// session exchange attempts for the same session_id).
+const processedSessionIds = new Set();
+
 function AuthCallback() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setUser } = useAuth();
-  const hasProcessed = useRef(false);
+  const { setUser, refreshUser } = useAuth();
 
   useEffect(() => {
-    if (hasProcessed.current) return;
-    hasProcessed.current = true;
-
     const processAuth = async () => {
       const hash = location.hash;
       const sessionId = hash.split('session_id=')[1]?.split('&')[0];
@@ -230,14 +241,25 @@ function AuthCallback() {
         return;
       }
 
+      // Skip if this session_id has already been exchanged (StrictMode,
+      // remount, history nav, etc). Prevents the 2nd call from 401-ing if
+      // the Emergent auth server invalidates the session_id after first use.
+      if (processedSessionIds.has(sessionId)) return;
+      processedSessionIds.add(sessionId);
+
       // Retry logic — Emergent auth server may need a moment to propagate the session
       const maxRetries = 3;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const response = await api.post("/auth/session", { session_id: sessionId });
-          setUser(response.data);
-          // Re-arm the 401 interceptor for the fresh session.
+          // Cookie is now set. Re-arm the 401 interceptor and seed context.
           resetAuthCircuitBreaker();
+          setUser(response.data);
+          // Best-effort: confirm the cookie actually works by hitting /me.
+          // If this fails we still proceed — the setUser above has us covered
+          // for the Dashboard render, and the Dashboard's own /stats call
+          // will surface any genuine auth problem.
+          try { await refreshUser(); } catch (_) { /* ignore */ }
           navigate('/dashboard', { replace: true, state: { user: response.data } });
           return;
         } catch (error) {
@@ -247,12 +269,13 @@ function AuthCallback() {
           }
         }
       }
-      // All retries exhausted
+      // All retries exhausted — clear the processed marker so user can retry
+      processedSessionIds.delete(sessionId);
       navigate('/');
     };
 
     processAuth();
-  }, [location, navigate, setUser]);
+  }, [location, navigate, setUser, refreshUser]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-white">

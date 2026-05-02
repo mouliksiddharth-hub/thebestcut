@@ -23,11 +23,13 @@ export default function AuthGuard() {
   useEffect(() => {
     const handler = () => {
       if (redirectingRef.current) return;
+      // Never redirect from the login/landing pages (no-op guard).
       if (location.pathname === "/login" || location.pathname === "/") return;
+      // NEVER interrupt an in-progress OAuth callback. The URL still has the
+      // `#session_id=XXX` hash until AuthCallback finishes and navigates.
+      if (typeof window !== "undefined" && window.location.hash?.includes("session_id=")) return;
       redirectingRef.current = true;
       const from = location.pathname + location.search;
-      // Hard redirect — stops any render loop dead and clears the module-level
-      // axios circuit-breaker state on the fresh page load.
       window.location.replace(`/login?from=${encodeURIComponent(from)}`);
     };
     window.addEventListener("auth:unauthorized", handler);
