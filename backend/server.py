@@ -84,6 +84,7 @@ class User(BaseModel):
     picture: Optional[str] = None
     tier: str = "starter"
     credits_remaining: int = 0
+    is_admin: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class UserSession(BaseModel):

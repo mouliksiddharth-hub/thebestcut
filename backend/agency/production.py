@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/projects/{project_id}/production/upload")
 async def upload_production_file(project_id: str, request: Request, file: UploadFile = File(...), file_type: str = Form("video"), notes: str = Form("")):
     """Upload production files (video, audio, images)"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     ext = file.filename.split(".")[-1].lower()
     allowed = ["mp4", "mov", "avi", "webm", "mp3", "wav", "aac", "ogg", "jpg", "jpeg", "png", "webp", "gif", "svg", "pdf"]
@@ -74,7 +75,7 @@ async def list_production_files(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/production/{file_id}")
 async def delete_production_file(project_id: str, file_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     pf = await _s.db.production_files.find_one({"file_id": file_id, "project_id": project_id}, {"_id": 0})
     if not pf:
         raise HTTPException(status_code=404, detail="File not found")
@@ -86,7 +87,7 @@ async def delete_production_file(project_id: str, file_id: str, request: Request
 @_s.router.put("/projects/{project_id}/production/{file_id}/feedback")
 async def update_production_feedback(project_id: str, file_id: str, request: Request):
     """Update feedback text on a production file."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     feedback = body.get("feedback", "")
     pf = await _s.db.production_files.find_one({"file_id": file_id, "project_id": project_id}, {"_id": 0})

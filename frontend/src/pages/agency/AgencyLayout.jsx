@@ -22,6 +22,11 @@ export default function AgencyLayout() {
 
   const API = process.env.REACT_APP_BACKEND_URL;
 
+  // Demo mode: any authenticated user with 0 credits who isn't an admin.
+  // Reads still work; the global axios 402 interceptor pops <CreditPaywall />
+  // on first write attempt.
+  const isDemoMode = !!user && !user.is_admin && (user.credits_remaining ?? 0) <= 0;
+
   useEffect(() => {
     if (!user) return;
     fetchAgency();
@@ -93,6 +98,31 @@ export default function AgencyLayout() {
   }
 
   if (showSetup) {
+    if (isDemoMode) {
+      return (
+        <div className="min-h-screen bg-white flex items-center justify-center">
+          <div className="card p-10 max-w-lg w-full text-center">
+            <div className="w-16 h-16 bg-[#E63946]/15 rounded-2xl flex items-center justify-center mx-auto mb-6">
+              <FolderKanban className="w-8 h-8 text-[#E63946]" />
+            </div>
+            <p className="text-xs font-bold text-[#E63946] tracking-wider mb-2" data-testid="demo-mode-tag">DEMO MODE</p>
+            <h1 className="text-2xl font-bold mb-3">Agency Mode is paywalled</h1>
+            <p className="text-[#141414b2] mb-6 leading-relaxed">
+              You can browse every stage of the workflow as a preview, but creating an agency,
+              starting projects, running AI, or uploading files all require credits.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Link to="/dashboard" className="btn-primary py-3 text-base" data-testid="demo-buy-credits-btn">
+                Top up credits to unlock
+              </Link>
+              <Link to="/templates" className="text-sm text-[#141414b2] hover:text-[#141414] py-2" data-testid="demo-explore-templates-btn">
+                Explore Product Mode templates instead →
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-white flex items-center justify-center">
         <div className="card p-10 max-w-md w-full">
@@ -130,7 +160,7 @@ export default function AgencyLayout() {
   };
 
   return (
-    <AgencyContext.Provider value={{ agency, agencyRole, user, fetchAgency }}>
+    <AgencyContext.Provider value={{ agency, agencyRole, user, fetchAgency, isDemoMode }}>
       <div className="min-h-screen bg-white flex">
         {/* Sidebar */}
         <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#f2f1ee] border-r border-black/[0.06] transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static lg:flex-shrink-0`}>
@@ -215,6 +245,20 @@ export default function AgencyLayout() {
               </Link>
             </div>
           </header>
+
+          {isDemoMode && (
+            <div className="bg-[#E63946]/10 border-b border-[#E63946]/20 px-6 py-3 flex items-center justify-between gap-4 text-sm" data-testid="demo-mode-banner">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-[10px] font-bold tracking-widest bg-[#E63946] text-white px-2 py-0.5 rounded">DEMO</span>
+                <p className="text-[#141414] truncate">
+                  Browsing only — every action (create, upload, AI, generate) needs credits.
+                </p>
+              </div>
+              <Link to="/dashboard" className="text-[#E63946] font-semibold hover:underline whitespace-nowrap" data-testid="demo-banner-buy-btn">
+                Top up to unlock →
+              </Link>
+            </div>
+          )}
 
           <main className="flex-1 p-6">
             <Outlet />

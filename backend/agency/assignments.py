@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.put("/projects/{project_id}/stages/{stage}/assign")
 async def assign_vendor_to_stage(project_id: str, stage: str, request: Request):
     """Assign a vendor to a specific pipeline stage"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     if stage not in PIPELINE_STAGES:

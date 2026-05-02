@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -36,7 +37,7 @@ logger = logging.getLogger("agency")
 
 @_s.router.post("/projects/{project_id}/characters")
 async def add_character(project_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
@@ -70,7 +71,7 @@ async def list_characters(project_id: str, request: Request):
 @_s.router.put("/projects/{project_id}/characters/{character_id}/lock")
 async def lock_character(project_id: str, character_id: str, request: Request):
     """Lock one character as the final approved version. Unlocks all others."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     # Unlock all characters for this project
     await _s.db.characters.update_many(
@@ -88,7 +89,7 @@ async def lock_character(project_id: str, character_id: str, request: Request):
 
 @_s.router.put("/projects/{project_id}/characters/{character_id}/status")
 async def update_character_status(project_id: str, character_id: str, req: CharacterStatusRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     update_data = {"status": req.status}
     if req.tags:
@@ -104,7 +105,7 @@ async def update_character_status(project_id: str, character_id: str, req: Chara
 
 @_s.router.post("/projects/{project_id}/characters/{character_id}/ai-suggest")
 async def ai_suggest_character(project_id: str, character_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     char = await _s.db.characters.find_one({"character_id": character_id}, {"_id": 0})
     if not char:
@@ -154,7 +155,7 @@ Suggest 3-5 specific, actionable improvements. Return ONLY valid JSON:
 @_s.router.delete("/projects/{project_id}/characters/{character_id}")
 async def delete_character(project_id: str, character_id: str, request: Request):
     """Delete a character version. Only the uploader can delete."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     char = await _s.db.characters.find_one({"character_id": character_id, "project_id": project_id}, {"_id": 0})
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
@@ -168,7 +169,7 @@ async def delete_character(project_id: str, character_id: str, request: Request)
 @_s.router.put("/projects/{project_id}/characters/{character_id}/undo-changes")
 async def undo_character_changes(project_id: str, character_id: str, request: Request):
     """Undo a change request: revert status to pending, clear tags, delete associated feedback comment."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     char = await _s.db.characters.find_one({"character_id": character_id, "project_id": project_id}, {"_id": 0})
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
@@ -209,7 +210,7 @@ class WriteGuideRequest(BaseModel):
 @_s.router.post("/projects/{project_id}/character/guide/write")
 async def write_character_guide(project_id: str, body: WriteGuideRequest, request: Request):
     """Write or update the character guide. AI-formats to industry standard."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     # AI-format into proper character breakdown
     formatted = body.content
@@ -268,7 +269,7 @@ Raw text:
 @_s.router.post("/projects/{project_id}/character/guide/upload")
 async def upload_character_guide(project_id: str, request: Request):
     """Upload a doc/pdf/txt as the character guide. AI-formats to industry standard."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     form = await request.form()
     file = form.get("file")
     if not file:
@@ -358,7 +359,7 @@ Raw text:
 @_s.router.post("/projects/{project_id}/character/guide/enhance")
 async def enhance_character_guide(project_id: str, request: Request):
     """AI-enhance the existing character guide into a richer, more detailed breakdown."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     guide = await _s.db.character_guides.find_one({"project_id": project_id}, {"_id": 0})
     if not guide or not guide.get("content", "").strip():
@@ -411,7 +412,7 @@ Return ONLY the enhanced text."""
 @_s.router.put("/projects/{project_id}/character/guide/edit")
 async def edit_character_guide(project_id: str, request: Request):
     """Directly edit the character guide content."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     content = body.get("content", "")
     guide = await _s.db.character_guides.find_one({"project_id": project_id})

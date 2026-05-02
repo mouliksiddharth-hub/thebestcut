@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/projects/{project_id}/delivery/upload")
 async def upload_delivery_file(project_id: str, request: Request, file: UploadFile = File(...), notes: str = Form("")):
     """Upload a final video to the delivery stage."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     ext = file.filename.split(".")[-1].lower()
     allowed = ["mp4", "mov", "avi", "webm", "mkv"]
     if ext not in allowed:
@@ -69,7 +70,7 @@ async def list_delivery_files(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/delivery/files/{delivery_file_id}")
 async def delete_delivery_file(project_id: str, delivery_file_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     df = await _s.db.delivery_files.find_one({"delivery_file_id": delivery_file_id, "project_id": project_id}, {"_id": 0})
     if not df:
         raise HTTPException(status_code=404, detail="File not found")
@@ -81,7 +82,7 @@ async def delete_delivery_file(project_id: str, delivery_file_id: str, request: 
 @_s.router.put("/projects/{project_id}/delivery/files/{delivery_file_id}/feedback")
 async def update_delivery_feedback(project_id: str, delivery_file_id: str, request: Request):
     """Update feedback text on a delivery file."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     feedback = body.get("feedback", "")
     df = await _s.db.delivery_files.find_one({"delivery_file_id": delivery_file_id, "project_id": project_id}, {"_id": 0})
@@ -112,7 +113,7 @@ async def get_delivery(project_id: str, request: Request):
 @_s.router.post("/projects/{project_id}/delivery/review")
 async def add_delivery_review(project_id: str, request: Request):
     """Add a timestamp comment/review on the final video"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     review = {
@@ -132,7 +133,7 @@ async def add_delivery_review(project_id: str, request: Request):
 @_s.router.delete("/projects/{project_id}/delivery/reviews/{review_id}")
 async def delete_delivery_review(project_id: str, review_id: str, request: Request):
     """Delete a delivery review. Only the author can delete."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     review = await _s.db.delivery_reviews.find_one({"review_id": review_id, "project_id": project_id}, {"_id": 0})
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")

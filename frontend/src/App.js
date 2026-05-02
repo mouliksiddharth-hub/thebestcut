@@ -322,19 +322,3 @@ function App() {
 }
 
 export default App;
-nst interval = setInterval(removeBadge, 300);
-    const observer = new MutationObserver(removeBadge);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => { clearInterval(interval); observer.disconnect(); };
-  }, []);
-
-  return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRouter />
-      </AuthProvider>
-    </BrowserRouter>
-  );
-}
-
-export default App;

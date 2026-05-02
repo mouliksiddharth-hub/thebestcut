@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -39,7 +40,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/projects/{project_id}/script/reference")
 async def upload_script_reference(project_id: str, request: Request):
     """Upload a reference script file (doc/pdf/txt) for AI to use during generation."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     form = await request.form()
     file = form.get("file")
     if not file:
@@ -92,7 +93,7 @@ async def list_script_references(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/script/references/{ref_id}")
 async def delete_script_reference(project_id: str, ref_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     ref = await _s.db.script_references.find_one({"ref_id": ref_id, "project_id": project_id}, {"_id": 0})
     if not ref:
         raise HTTPException(status_code=404, detail="Reference not found")
@@ -104,7 +105,7 @@ async def delete_script_reference(project_id: str, ref_id: str, request: Request
 @_s.router.post("/projects/{project_id}/script/upload")
 async def upload_script_file(project_id: str, request: Request):
     """Upload a doc/pdf/txt file as a script version."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     form = await request.form()
     file = form.get("file")
     if not file:
@@ -207,7 +208,7 @@ class WriteScriptRequest(BaseModel):
 @_s.router.post("/projects/{project_id}/script/write")
 async def write_script(project_id: str, body: WriteScriptRequest, request: Request):
     """Create a script version from directly typed text."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     # AI-format typed text into proper script structure
     lines = []
@@ -274,7 +275,7 @@ class EnhanceScriptRequest(BaseModel):
 @_s.router.post("/projects/{project_id}/script/enhance")
 async def enhance_script(project_id: str, body: EnhanceScriptRequest, request: Request):
     """AI-enhance an existing script into proper format with speakers, timing, directions."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     script = await _s.db.scripts.find_one({"script_id": body.script_id, "project_id": project_id}, {"_id": 0})
     if not script:
@@ -347,7 +348,7 @@ Return ONLY valid JSON:
 @_s.router.post("/projects/{project_id}/script/generate")
 async def generate_script(project_id: str, request: Request):
     """AI-generate script from brief context and optional reference scripts."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     storyboards = await _s.db.storyboards.find({"project_id": project_id}, {"_id": 0}).sort("version", -1).to_list(1)
     brief = await _s.db.briefs.find_one({"project_id": project_id}, {"_id": 0})
@@ -439,7 +440,7 @@ async def list_scripts(project_id: str, request: Request):
 
 @_s.router.put("/projects/{project_id}/scripts/{script_id}")
 async def update_script(project_id: str, script_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     update_data = {}
@@ -458,7 +459,7 @@ async def update_script(project_id: str, script_id: str, request: Request):
 @_s.router.put("/projects/{project_id}/scripts/{script_id}/lock")
 async def lock_script(project_id: str, script_id: str, request: Request):
     """Lock one script as the final version."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     await _s.db.scripts.update_many({"project_id": project_id}, {"$set": {"locked": False}})
     await _s.db.scripts.update_one(
         {"script_id": script_id, "project_id": project_id},
@@ -470,7 +471,7 @@ async def lock_script(project_id: str, script_id: str, request: Request):
 @_s.router.delete("/projects/{project_id}/scripts/{script_id}")
 async def delete_script(project_id: str, script_id: str, request: Request):
     """Delete a script version. Only the creator can delete, locked versions cannot be deleted."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     script = await _s.db.scripts.find_one({"script_id": script_id, "project_id": project_id}, {"_id": 0})
     if not script:
         raise HTTPException(status_code=404, detail="Script not found")

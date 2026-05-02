@@ -14,6 +14,15 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Agency Mode credit-paywall (Feb 2026)
+- **Backend**: Added `require_paid_user()` helper in `agency/_shared.py` and applied it to **62 write endpoints** (POST/PUT/DELETE) across all 12 submodules. 0-credit non-admin users get HTTP 402 on every mutation; the global axios 402 interceptor pops the existing `<CreditPaywall />`. Admins (in `ADMIN_EMAILS`) bypass entirely.
+- **GET endpoints stay open** — 0-credit users can navigate every stage of the agency UI as a demo, but every action (create agency, create project, upload, AI parse, brief, character guide, storyboard, script, production, delivery) is blocked with 402.
+- **Frontend**: `/auth/me` now returns `is_admin: bool` (computed from `ADMIN_EMAILS`). `AgencyLayout` derives `isDemoMode = user && !user.is_admin && credits_remaining <= 0` and:
+  - Replaces the "Create your agency" wizard with a **DEMO MODE** explainer card + "Top up to unlock" CTA when a fresh 0-credit user hits `/agency`.
+  - Renders a sticky red **DEMO** banner above the workspace for 0-credit invited members so they know every click will paywall.
+- **Verified** via `/app/tests/smoke_agency_credit_gate.py` — 10/10 passing: 0-credit user blocked on writes (402), still allowed on reads (200); admin bypass confirmed; topping up to 5000cr immediately re-enables writes.
+- Fixed a pre-existing `App.js` syntax error (orphaned duplicate `App` block at line 325) that was blocking the frontend build.
+
 ### Agency routes refactor (Feb 2026)
 - Split monolithic `agency_routes.py` (3,061 lines, 125KB) into a clean package at `/app/backend/agency/` with 12 focused submodules:
   - `_shared.py` — router, init, `get_current_user`, `_charge_or_block`, `_refund`, AGENCY_COSTS, PIPELINE_STAGES, shared pydantic models

@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/templates")
 async def create_template(request: Request):
     """Create a template from a completed project"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     member = await _s.db.agency_members.find_one({"user_id": user["user_id"]}, {"_id": 0})
@@ -105,7 +106,7 @@ async def get_template(template_id: str, request: Request):
 
 @_s.router.delete("/templates/{template_id}")
 async def delete_template(template_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     tmpl = await _s.db.agency_templates.find_one({"template_id": template_id}, {"_id": 0})
     if not tmpl:
         raise HTTPException(status_code=404, detail="Template not found")
@@ -116,7 +117,7 @@ async def delete_template(template_id: str, request: Request):
 @_s.router.post("/templates/{template_id}/use")
 async def use_template(template_id: str, request: Request):
     """Clone template into a new project"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     member = await _s.db.agency_members.find_one({"user_id": user["user_id"]}, {"_id": 0})

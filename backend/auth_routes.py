@@ -5,6 +5,7 @@ import uuid
 import asyncio
 import httpx
 import logging
+import os
 
 logger = logging.getLogger("auth")
 
@@ -110,7 +111,10 @@ async def process_session(request: SessionRequest, response: Response):
 async def get_me(request: Request):
     """Get current user"""
     user = await require_auth(request)
-    return user.model_dump()
+    data = user.model_dump()
+    admin_emails = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    data["is_admin"] = (data.get("email") or "").lower() in admin_emails
+    return data
 
 
 @router.post("/logout")

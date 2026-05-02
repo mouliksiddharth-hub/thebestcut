@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -36,7 +37,7 @@ logger = logging.getLogger("agency")
 
 @_s.router.post("/projects")
 async def create_project(req: CreateProjectRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     member = await _s.db.agency_members.find_one({"user_id": user["user_id"]}, {"_id": 0})
     if not member:
         raise HTTPException(status_code=403, detail="Not an agency member")
@@ -88,7 +89,7 @@ class RenameProjectRequest(BaseModel):
 @_s.router.put("/projects/{project_id}/rename")
 async def rename_project(project_id: str, body: RenameProjectRequest, request: Request):
     """Rename a project."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     if not body.name.strip():
         raise HTTPException(status_code=400, detail="Name cannot be empty")
     await _s.db.projects.update_one(
@@ -102,7 +103,7 @@ async def rename_project(project_id: str, body: RenameProjectRequest, request: R
 
 @_s.router.put("/projects/{project_id}/stages/{stage}/approve")
 async def approve_stage(project_id: str, stage: str, req: StageApprovalRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     if stage not in PIPELINE_STAGES:
         raise HTTPException(status_code=400, detail=f"Invalid stage: {stage}")
@@ -171,7 +172,7 @@ async def approve_stage(project_id: str, stage: str, req: StageApprovalRequest, 
 @_s.router.put("/projects/{project_id}/stages/{stage}/unlock")
 async def unlock_stage(project_id: str, stage: str, request: Request):
     """Unlock/unapprove a stage, reverting it to active and re-locking subsequent stages."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     if stage not in PIPELINE_STAGES:
         raise HTTPException(status_code=400, detail=f"Invalid stage: {stage}")
     project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
@@ -206,7 +207,7 @@ async def unlock_stage(project_id: str, stage: str, request: Request):
 @_s.router.delete("/projects/{project_id}/stages/{stage}/reset")
 async def reset_stage(project_id: str, stage: str, request: Request):
     """Reset a stage: delete all data for that stage and revert its approval status."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     if stage not in PIPELINE_STAGES:
         raise HTTPException(status_code=400, detail=f"Invalid stage: {stage}")
@@ -254,7 +255,7 @@ async def reset_stage(project_id: str, stage: str, request: Request):
 
 @_s.router.post("/projects/{project_id}/comments")
 async def add_comment(project_id: str, req: CommentRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     comment = {
         "comment_id": f"cmt_{uuid.uuid4().hex[:12]}",
@@ -285,7 +286,7 @@ async def list_comments(project_id: str, request: Request, stage: Optional[str] 
 @_s.router.delete("/projects/{project_id}/comments/{comment_id}")
 async def delete_comment(project_id: str, comment_id: str, request: Request):
     """Delete a comment. Only the author can delete."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     comment = await _s.db.comments.find_one({"comment_id": comment_id, "project_id": project_id}, {"_id": 0})
     if not comment:
         raise HTTPException(status_code=404, detail="Comment not found")
@@ -522,7 +523,7 @@ async def get_chat(project_id: str, request: Request):
 
 @_s.router.post("/projects/{project_id}/chat")
 async def send_chat(project_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     msg = {
         "message_id": f"msg_{uuid.uuid4().hex[:12]}",

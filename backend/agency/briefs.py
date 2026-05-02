@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -36,7 +37,7 @@ logger = logging.getLogger("agency")
 
 @_s.router.post("/projects/{project_id}/brief")
 async def submit_brief(project_id: str, req: BriefSubmitRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -129,7 +130,7 @@ async def get_brief(project_id: str, request: Request):
 
 @_s.router.put("/projects/{project_id}/brief/fields")
 async def update_brief_fields(project_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     brief = await _s.db.briefs.find_one({"project_id": project_id}, {"_id": 0})
@@ -152,7 +153,7 @@ async def update_brief_fields(project_id: str, request: Request):
 @_s.router.post("/projects/{project_id}/brief/reference-video")
 async def upload_reference_video(project_id: str, request: Request, file: UploadFile = File(...), notes: str = Form("")):
     """Upload a reference video (max 3 per project)"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     existing = await _s.db.brief_attachments.find(
         {"project_id": project_id, "type": "reference_video"}, {"_id": 0}
@@ -186,7 +187,7 @@ async def upload_reference_video(project_id: str, request: Request, file: Upload
 @_s.router.post("/projects/{project_id}/brief/brand-guidelines")
 async def upload_brand_guidelines(project_id: str, request: Request, file: UploadFile = File(...)):
     """Upload brand guidelines file (max 1, replaces existing)"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     ext = file.filename.split(".")[-1].lower()
     if ext not in ["pdf", "png", "jpg", "jpeg", "webp", "doc", "docx", "txt"]:
@@ -235,7 +236,7 @@ async def upload_brand_guidelines(project_id: str, request: Request, file: Uploa
 @_s.router.post("/projects/{project_id}/brief/brand-guidelines/summarize")
 async def summarize_brand_guidelines(project_id: str, request: Request):
     """AI-summarize the uploaded brand guidelines"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     bg = await _s.db.brief_attachments.find_one(
         {"project_id": project_id, "type": "brand_guidelines"}, {"_id": 0}
@@ -283,7 +284,7 @@ async def list_brief_attachments(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/brief/attachments/{attachment_id}")
 async def delete_brief_attachment(project_id: str, attachment_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     att = await _s.db.brief_attachments.find_one({"attachment_id": attachment_id, "project_id": project_id}, {"_id": 0})
     if not att:
         raise HTTPException(status_code=404, detail="Attachment not found")

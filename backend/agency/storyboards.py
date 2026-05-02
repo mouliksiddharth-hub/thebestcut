@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/projects/{project_id}/storyboard/upload-scene")
 async def upload_scene_image(project_id: str, request: Request, file: UploadFile = File(...), scene_number: int = Form(1), description: str = Form("")):
     """Upload an individual scene image or document for reference storyboard"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     ext = file.filename.split(".")[-1].lower()
     is_image = ext in ["jpg", "jpeg", "png", "webp"]
@@ -135,7 +136,7 @@ async def list_storyboard_references(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/storyboard/references/{ref_id}")
 async def delete_storyboard_reference(project_id: str, ref_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     ref = await _s.db.storyboard_references.find_one({"ref_id": ref_id, "project_id": project_id}, {"_id": 0})
     if not ref:
         raise HTTPException(status_code=404, detail="Reference not found")
@@ -147,7 +148,7 @@ async def delete_storyboard_reference(project_id: str, ref_id: str, request: Req
 @_s.router.post("/projects/{project_id}/storyboard/generate")
 async def generate_storyboard(project_id: str, request: Request):
     """AI-generate storyboard from approved brief + character"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -261,7 +262,7 @@ Generate 4-6 scenes."""
 @_s.router.post("/projects/{project_id}/storyboard/upload")
 async def upload_storyboard(project_id: str, request: Request, file: UploadFile = File(...), notes: str = Form("")):
     """Upload a storyboard file (image/PDF/PPT)"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     ext = file.filename.split(".")[-1].lower()
     if ext not in ["jpg", "jpeg", "png", "webp", "pdf", "pptx", "ppt"]:
@@ -304,7 +305,7 @@ async def list_storyboards(project_id: str, request: Request):
 @_s.router.put("/projects/{project_id}/storyboards/{storyboard_id}/lock")
 async def lock_storyboard(project_id: str, storyboard_id: str, request: Request):
     """Lock one storyboard as the final version."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     await _s.db.storyboards.update_many({"project_id": project_id}, {"$set": {"locked": False}})
     await _s.db.storyboards.update_one(
         {"storyboard_id": storyboard_id, "project_id": project_id},
@@ -316,7 +317,7 @@ async def lock_storyboard(project_id: str, storyboard_id: str, request: Request)
 @_s.router.delete("/projects/{project_id}/storyboards/{storyboard_id}")
 async def delete_storyboard(project_id: str, storyboard_id: str, request: Request):
     """Delete a storyboard version. Only the creator can delete, locked versions cannot be deleted."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     sb = await _s.db.storyboards.find_one({"storyboard_id": storyboard_id, "project_id": project_id}, {"_id": 0})
     if not sb:
         raise HTTPException(status_code=404, detail="Storyboard not found")
@@ -330,7 +331,7 @@ async def delete_storyboard(project_id: str, storyboard_id: str, request: Reques
 @_s.router.put("/projects/{project_id}/storyboards/{storyboard_id}/scenes/approve-all")
 async def approve_all_scenes(project_id: str, storyboard_id: str, request: Request):
     """Bulk-approve all scenes in a storyboard."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     sb = await _s.db.storyboards.find_one({"storyboard_id": storyboard_id}, {"_id": 0})
     if not sb:
         raise HTTPException(status_code=404, detail="Storyboard not found")
@@ -350,7 +351,7 @@ async def approve_all_scenes(project_id: str, storyboard_id: str, request: Reque
 @_s.router.put("/projects/{project_id}/storyboards/{storyboard_id}/scenes/{scene_idx}")
 async def update_scene(project_id: str, storyboard_id: str, scene_idx: int, request: Request):
     """Update a specific scene in a storyboard"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     
     sb = await _s.db.storyboards.find_one({"storyboard_id": storyboard_id}, {"_id": 0})
@@ -378,7 +379,7 @@ async def update_scene(project_id: str, storyboard_id: str, scene_idx: int, requ
 @_s.router.post("/projects/{project_id}/storyboard/assets")
 async def upload_storyboard_asset(project_id: str, request: Request):
     """Upload an asset (logo, app screen, UI mockup, etc.) to the project asset library."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     form = await request.form()
     file = form.get("file")
     label = form.get("label", "")
@@ -412,7 +413,7 @@ async def list_storyboard_assets(project_id: str, request: Request):
 
 @_s.router.delete("/projects/{project_id}/storyboard/assets/{asset_id}")
 async def delete_storyboard_asset(project_id: str, asset_id: str, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     asset = await _s.db.storyboard_assets.find_one({"asset_id": asset_id, "project_id": project_id}, {"_id": 0})
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -424,7 +425,7 @@ async def delete_storyboard_asset(project_id: str, asset_id: str, request: Reque
 @_s.router.put("/projects/{project_id}/storyboards/{storyboard_id}/scenes/{scene_idx}/assets")
 async def update_scene_assets(project_id: str, storyboard_id: str, scene_idx: int, request: Request):
     """Set which assets are active for a specific scene."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
     # body.asset_ids = list of asset_ids active in this scene
     asset_ids = body.get("asset_ids", [])
@@ -451,7 +452,7 @@ async def update_scene_assets(project_id: str, storyboard_id: str, scene_idx: in
 @_s.router.put("/projects/{project_id}/storyboards/{storyboard_id}/scenes/{scene_idx}/feedback")
 async def update_scene_feedback(project_id: str, storyboard_id: str, scene_idx: int, request: Request):
     """Update feedback/status/tags for a specific scene."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     body = await request.json()
 
     sb = await _s.db.storyboards.find_one({"storyboard_id": storyboard_id}, {"_id": 0})

@@ -191,3 +191,34 @@ async def get_current_user(request: Request):
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     return user
+
+
+async def require_paid_user(request: Request):
+    """Auth + credit gate for any **write** action in Agency Mode.
+
+    Rules (per product owner):
+    - Admins (in ADMIN_EMAILS) always pass with unlimited access.
+    - Everyone else must have `credits_remaining > 0` to mutate anything —
+      create an agency, create/edit a project, run AI, upload a file, etc.
+    - 0-credit users get HTTP 402 → frontend axios interceptor pops the
+      global `<CreditPaywall />` so they can top up.
+    - GET endpoints stay open (still use `get_current_user`) so 0-credit
+      users can navigate the UI as a "demo" but can't actually do anything.
+    """
+    user = await get_current_user(request)
+    if _is_admin(user):
+        return user
+    fresh = await db.users.find_one(
+        {"user_id": user["user_id"]},
+        {"_id": 0, "credits": 1, "credits_remaining": 1},
+    ) or {}
+    available = fresh.get("credits_remaining")
+    if available is None:
+        available = fresh.get("credits", 0) or 0
+    if available <= 0:
+        raise HTTPException(
+            status_code=402,
+            detail=("Agency Mode is in demo mode for free accounts. "
+                    "Top up credits to create projects, run AI, or upload files."),
+        )
+    return user

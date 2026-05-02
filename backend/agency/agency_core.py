@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -36,7 +37,7 @@ logger = logging.getLogger("agency")
 
 @_s.router.post("/create")
 async def create_agency(req: CreateAgencyRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     existing = await _s.db.agencies.find_one({"created_by": user["user_id"]}, {"_id": 0})
     if existing:
@@ -76,7 +77,7 @@ async def get_my_agency(request: Request):
 
 @_s.router.post("/members/invite")
 async def invite_member(req: InviteMemberRequest, request: Request):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     member = await _s.db.agency_members.find_one({"user_id": user["user_id"]}, {"_id": 0})
     if not member or member["role"] != "admin":
         raise HTTPException(status_code=403, detail="Only admins can invite members")
@@ -137,7 +138,7 @@ async def list_vendors(request: Request):
 
 @_s.router.post("/upload")
 async def upload_file(request: Request, file: UploadFile = File(...)):
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     ext = file.filename.split(".")[-1].lower()
     if ext not in ["jpg", "jpeg", "png", "webp", "svg"]:

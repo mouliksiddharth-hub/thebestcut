@@ -15,6 +15,7 @@ from llm_shim import LlmChat, UserMessage
 from . import _shared as _s
 from ._shared import (
     get_current_user,
+    require_paid_user,
     _charge_or_block,
     _refund,
     _is_admin,
@@ -37,7 +38,7 @@ logger = logging.getLogger("agency")
 @_s.router.post("/projects/{project_id}/feedback-summary")
 async def generate_feedback_summary(project_id: str, request: Request):
     """AI-summarize all comments/feedback for a project"""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
     
     comments = await _s.db.comments.find({"project_id": project_id}, {"_id": 0}).to_list(500)
     
@@ -84,7 +85,7 @@ class PMChatRequest(BaseModel):
 @_s.router.post("/projects/{project_id}/pm/chat")
 async def pm_chat(project_id: str, body: PMChatRequest, request: Request):
     """AI Project Manager chat - context-aware assistant for the project."""
-    user = await get_current_user(request)
+    user = await require_paid_user(request)
 
     project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
     if not project:
