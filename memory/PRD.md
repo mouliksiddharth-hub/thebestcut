@@ -12,7 +12,14 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 - **Payments**: Razorpay live (`rzp_live_RmG4fDz7A8vOyO`)
 - **Notifications**: Slack webhook (replaced all Resend email)
 
-## What's Been Implemented (latest session — Apr 2026)
+## What's Been Implemented (latest session — Feb 2026)
+
+### Brand Awareness n8n webhook wiring (Feb 2026)
+- `N8N_WEBHOOK_UGC_WITHOUT_PRODUCT=https://n8n-production-cb0b9.up.railway.app/webhook/shaadi-ugc-pipeline` added to `/app/backend/.env`.
+- Verified end-to-end via `tests/smoke_brand_awareness_webhook.py` — direct POST returns HTTP 200, `simulate_video_generation` transitions DB state to `processing`, payload includes `template_id`, `callback_url`, and full `input_data` passthrough.
+- No `server.py` changes required — handler already routes both `ugc_with_product` and `ugc_without_product` through the same `n8n_webhooks` dict; Cloudinary upload step gracefully skips missing `product_image_url`.
+
+## What's Been Implemented (prior session — Apr 2026)
 
 ### Migrated off Emergent infra
 - Removed `emergentintegrations` entirely. Built `llm_shim.py` — drop-in `LlmChat`/`UserMessage`/`ImageContent` interface backed by `google-genai`, with exponential-backoff retry on 503/429/UNAVAILABLE.
