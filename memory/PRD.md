@@ -14,6 +14,17 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Agency routes refactor (Feb 2026)
+- Split monolithic `agency_routes.py` (3,061 lines, 125KB) into a clean package at `/app/backend/agency/` with 12 focused submodules:
+  - `_shared.py` — router, init, `get_current_user`, `_charge_or_block`, `_refund`, AGENCY_COSTS, PIPELINE_STAGES, shared pydantic models
+  - `agency_core.py` — agency CRUD, members, clients/vendors, upload, dashboard
+  - `projects.py` — project CRUD, stage approve/unlock/reset, comments, timeline, activity, chat (largest at 539 lines)
+  - `briefs.py`, `characters.py`, `storyboards.py`, `scripts.py`, `production.py`, `delivery.py` — one per pipeline stage
+  - `templates.py`, `assignments.py`, `pm.py`, `analytics.py` — cross-cutting features
+- All 91 routes verified 1:1 (route count parity) via `/app/tests/smoke_agency_refactor.py` — 24/24 GETs return HTTP 200 with admin auth
+- `agency_routes.py` is now an 8-line back-compat shim (`from agency import router, init`); original preserved at `agency_routes.py.backup_pre_split`
+- Pattern: each submodule does `from . import _shared as _s` and accesses live state via `_s.db`, `_s.UPLOADS_DIR`, `_s.EMERGENT_LLM_KEY` — avoids the stale-binding pitfall that `from . import db` would have created
+
 ### Brand Awareness n8n webhook wiring (Feb 2026)
 - `N8N_WEBHOOK_UGC_WITHOUT_PRODUCT=https://n8n-production-cb0b9.up.railway.app/webhook/shaadi-ugc-pipeline` added to `/app/backend/.env`.
 - Verified end-to-end via `tests/smoke_brand_awareness_webhook.py` — direct POST returns HTTP 200, `simulate_video_generation` transitions DB state to `processing`, payload includes `template_id`, `callback_url`, and full `input_data` passthrough.
@@ -80,10 +91,10 @@ Consistency layers shipped:
 
 ## Backlog
 - P1: Human Writer Razorpay flow (₹1999) — keys are now live, ready to wire
-- P1: Refactor `agency_routes.py` (still 125KB, monolithic)
 - P2: Phase 2 video templates, video expiry & share links
 - P2: Reroll-many-panels-at-once UI (currently per-panel)
 - P3: Add referral credits program (e.g., invite → both get 100cr)
+- P3: Re-enable PostHog analytics (currently disabled in `index.html` after blank-screen JS error)
 
 ## Operational notes
 - Daily digest posts at 09:00 IST. To disable: `DAILY_DIGEST_ENABLED=0` in `.env`.
