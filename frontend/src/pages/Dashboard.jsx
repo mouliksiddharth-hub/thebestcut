@@ -14,19 +14,39 @@ export default function Dashboard() {
   const [deleting, setDeleting] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
+  // Route-guard defense: if the auth context ever loses the user mid-session
+  // (e.g. 401 interceptor cleared it) don't try to fetch — just render an
+  // empty state so the ProtectedRoute on the next tick can redirect.
   useEffect(() => {
-    const fetchStats = async () => {
+    // Double-guard: never fire /dashboard/stats unless we have a user in
+    // context. ProtectedRoute already blocks the unauth case on first paint,
+    // but this protects against AuthProvider clearing `user` due to a 401.
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    (async () => {
       try {
-        const response = await api.get("/dashboard/stats");
-        setStats(response.data);
+        const response = await api.get("/dashboard/stats", { signal: controller.signal });
+        if (!cancelled) setStats(response.data);
       } catch (error) {
-        console.error("Error fetching stats:", error);
+        // Silent on 401 — the global interceptor has already dispatched
+        // `auth:unauthorized` and AuthGuard will redirect to /login.
+        // Silent on abort — component unmounted.
+        if (error?.response?.status !== 401 && error?.name !== "CanceledError" && error?.name !== "AbortError") {
+          console.error("Error fetching stats:", error);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    };
-    fetchStats();
-  }, []);
+    })();
+
+    return () => { cancelled = true; controller.abort(); };
+  }, [user?.user_id]);  // re-fetch only when the authenticated user changes identity
 
   const getStatusColor = (status) => {
     switch (status) {

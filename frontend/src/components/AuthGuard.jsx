@@ -1,27 +1,38 @@
-import { useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 
 /**
  * Listens for `auth:unauthorized` events fired by the axios 401 interceptor
- * and navigates the user to /login, preserving the page they came from so
- * they can be returned after a successful sign-in.
+ * and hard-redirects to /login, preserving the page the user came from.
+ *
+ * Hardening:
+ *  • Uses `window.location.replace` (NOT react-router navigate) — this kills
+ *    all React state, in-flight promises, and pending renders in one go,
+ *    eliminating any chance of a re-render loop after 401.
+ *  • A ref guards against double-redirect if the event fires more than once
+ *    (AuthProvider also listens and clears user state before we redirect).
+ *  • No-ops on /login and / so legitimate landing-page 401 probes don't
+ *    bounce the user.
  *
  * Mount once globally inside the router.
  */
 export default function AuthGuard() {
-  const navigate = useNavigate();
   const location = useLocation();
+  const redirectingRef = useRef(false);
 
   useEffect(() => {
     const handler = () => {
-      // Don't loop: if we're already on /login or /, do nothing.
+      if (redirectingRef.current) return;
       if (location.pathname === "/login" || location.pathname === "/") return;
+      redirectingRef.current = true;
       const from = location.pathname + location.search;
-      navigate(`/login?from=${encodeURIComponent(from)}`, { replace: true });
+      // Hard redirect — stops any render loop dead and clears the module-level
+      // axios circuit-breaker state on the fresh page load.
+      window.location.replace(`/login?from=${encodeURIComponent(from)}`);
     };
     window.addEventListener("auth:unauthorized", handler);
     return () => window.removeEventListener("auth:unauthorized", handler);
-  }, [navigate, location]);
+  }, [location]);
 
   return null;
 }

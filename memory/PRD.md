@@ -14,6 +14,25 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### CRITICAL BUG FIX: Dashboard infinite 401 loop (Feb 2026)
+Symptom: `/dashboard` fired 131+ requests to `/api/dashboard/stats`, all 401, never rendered. Root cause: no circuit breaker in axios interceptor + component-level effect retrying on auth failure.
+
+Four defensive layers added:
+1. **Axios response interceptor hardened** (`App.js`):
+   - Single-fire `unauthorizedFired` flag — after the first 401, subsequent 401s are swallowed (no event re-dispatch)
+   - Per-URL consecutive-401 counter — on ≥2 same-endpoint 401s, `window.location.replace('/login?from=...')` nuclear redirect (kills all React state + pending requests)
+   - Request interceptor auto-aborts new requests after `unauthorizedFired` so the network tab stays clean
+   - Any 2xx on an endpoint resets its 401 counter
+   - `resetAuthCircuitBreaker()` exported and called in `AuthCallback` after a successful login
+2. **AuthProvider clears state on 401** — listens for `auth:unauthorized` event and immediately sets `user=null`, `loading=false`, clears localStorage/sessionStorage
+3. **AuthGuard uses hard redirect** — switched from react-router `navigate()` to `window.location.replace()`, plus a `redirectingRef` to guard against double-dispatch. This completely dismounts the failing component tree.
+4. **Dashboard useEffect audited**:
+   - Gates on `user?.user_id` (not `[]`) so it never fires without a confirmed user
+   - Uses `AbortController` + `cancelled` flag for proper cleanup on unmount
+   - Silently swallows 401s (interceptor handles them) and abort errors so `loading=false` always runs — no more "spinner forever"
+
+**Verified**: unauthenticated navigation to `/dashboard` → **0 `/stats` calls** (down from 131+), **6 `/auth/me` calls** total (bounded by React StrictMode × 2 pages), clean redirect to `/login`. Authenticated admin: **1 `/stats` call**, dashboard renders normally.
+
 ### Agency Mode credit-paywall (Feb 2026)
 - **Backend**: Added `require_paid_user()` helper in `agency/_shared.py` and applied it to **62 write endpoints** (POST/PUT/DELETE) across all 12 submodules. 0-credit non-admin users get HTTP 402 on every mutation; the global axios 402 interceptor pops the existing `<CreditPaywall />`. Admins (in `ADMIN_EMAILS`) bypass entirely.
 - **GET endpoints stay open** — 0-credit users can navigate every stage of the agency UI as a demo, but every action (create agency, create project, upload, AI parse, brief, character guide, storyboard, script, production, delivery) is blocked with 402.

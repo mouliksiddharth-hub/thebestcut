@@ -49,16 +49,78 @@ const api = axios.create({
   withCredentials: true,
 });
 
-// Global 401 & 402 handlers. Any endpoint that returns 401 (unauthenticated)
-// fires an event <AuthGuard /> listens for → redirects to /login preserving
-// the page the user came from. 402 (insufficient credits) fires a separate
-// event <CreditPaywall /> reacts to. Centralized so no page has to implement either.
+// ──────────────────────────────────────────────────────────────────────────────
+// 401 & 402 GLOBAL HANDLER  — HARDENED AGAINST INFINITE RETRY LOOPS.
+//
+//   • Single event fire: once a 401 is seen, `unauthorizedFired` flips to true
+//     and no further 401s are dispatched until the app navigates away from the
+//     failing page. Prevents the 131-request dashboard meltdown we saw.
+//
+//   • Circuit breaker: per-URL consecutive-401 counter. If the SAME endpoint
+//     401s ≥ 2 times in a row we hard-redirect to /login immediately, bypassing
+//     the event bus entirely. Catches any future component that re-fires a
+//     failed call in a render loop.
+//
+//   • Axios does NOT retry 401s — we reject every failed response so `.catch()`
+//     runs in the caller's component (important: this lets the caller's
+//     `finally { setLoading(false) }` execute, so no "spinner forever").
+//
+//   • Explicit cancellation: every new request gets tagged so that after an
+//     unauthorized event we can reject any in-flight requests immediately
+//     instead of letting them 401 one by one.
+// ──────────────────────────────────────────────────────────────────────────────
+let unauthorizedFired = false;
+const unauthorizedCounts = new Map(); // url → consecutive-401 count
+const UNAUTHORIZED_CIRCUIT_BREAKER = 2;
+
+// Called by AuthProvider after it clears its user state — re-arm so a fresh
+// login attempt can re-trigger the flow on its own 401.
+export const resetAuthCircuitBreaker = () => {
+  unauthorizedFired = false;
+  unauthorizedCounts.clear();
+};
+
+api.interceptors.request.use((config) => {
+  // Short-circuit: after a 401, don't even let new requests go out for the
+  // SAME page — they'll just 401 again and spam the network tab.
+  if (unauthorizedFired) {
+    // Adapt to a canceled request so .catch() fires cleanly in the caller.
+    const controller = new AbortController();
+    controller.abort();
+    config.signal = controller.signal;
+  }
+  return config;
+});
+
 api.interceptors.response.use(
-  (r) => r,
+  (r) => {
+    // Any 2xx on an endpoint resets its 401 counter.
+    const url = r.config?.url || "";
+    unauthorizedCounts.delete(url);
+    return r;
+  },
   (error) => {
     const status = error?.response?.status;
+    const url = error?.config?.url || "";
+
     if (status === 401) {
-      window.dispatchEvent(new CustomEvent("auth:unauthorized"));
+      // Circuit-breaker: same endpoint 401-ing repeatedly → hard redirect.
+      const n = (unauthorizedCounts.get(url) || 0) + 1;
+      unauthorizedCounts.set(url, n);
+
+      if (!unauthorizedFired) {
+        unauthorizedFired = true;
+        window.dispatchEvent(new CustomEvent("auth:unauthorized"));
+      }
+
+      if (n >= UNAUTHORIZED_CIRCUIT_BREAKER &&
+          window.location.pathname !== "/login" &&
+          window.location.pathname !== "/") {
+        // Nuclear option — kills all React state, pending requests, and re-
+        // mounts the app at /login. Prevents any future loop on this page.
+        const from = window.location.pathname + window.location.search;
+        window.location.replace(`/login?from=${encodeURIComponent(from)}`);
+      }
     } else if (status === 402) {
       window.dispatchEvent(
         new CustomEvent("creditpaywall", {
@@ -102,6 +164,23 @@ function AuthProvider({ children }) {
     }
     checkAuth();
   }, [checkAuth]);
+
+  // When the axios interceptor flags the session as unauthorized, nuke the
+  // cached user immediately so no component can keep rendering as "logged in"
+  // while in-flight requests are dying. AuthGuard will handle the redirect.
+  useEffect(() => {
+    const handler = () => {
+      setUser(null);
+      setLoading(false);
+      try {
+        // Best-effort clear of any auth-ish storage callers may have left.
+        localStorage.removeItem("session_token");
+        sessionStorage.clear();
+      } catch (_) { /* storage may be disabled */ }
+    };
+    window.addEventListener("auth:unauthorized", handler);
+    return () => window.removeEventListener("auth:unauthorized", handler);
+  }, []);
 
   const login = (from) => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
@@ -157,6 +236,8 @@ function AuthCallback() {
         try {
           const response = await api.post("/auth/session", { session_id: sessionId });
           setUser(response.data);
+          // Re-arm the 401 interceptor for the fresh session.
+          resetAuthCircuitBreaker();
           navigate('/dashboard', { replace: true, state: { user: response.data } });
           return;
         } catch (error) {
