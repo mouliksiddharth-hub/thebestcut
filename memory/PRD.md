@@ -14,6 +14,17 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### URGENT: OAuth incognito infinite loop — root cause fixed (Feb 2026)
+After the soft-auth-whitelist fix, the loop persisted **only in Chrome incognito**. Troubleshoot agent identified the root cause: backend cookie was set with `samesite="none"`, which Chrome incognito's stricter third-party cookie policy blocks during OAuth callback redirects (treated as third-party even though deployment is same-origin). Cookie silently rejected → every subsequent `/auth/me` returned 401 → loop.
+
+**One-line fix** in `/app/backend/auth_routes.py`:
+- `samesite="none"` → `samesite="lax"` (line 108)
+- Same fix mirrored on `delete_cookie` for symmetry
+
+`Lax` is the correct choice because frontend and backend are served same-origin behind the same Cloudflare/K8s ingress. `Lax` allows the cookie to ride top-level OAuth navigations while still providing CSRF protection. `None` was overkill and triggered incognito's blocker.
+
+Verified backend still authenticates correctly: `/auth/me` and `/dashboard/stats` both return 200 with the cookie.
+
 ### URGENT: OAuth redirect loop fix (Feb 2026)
 The previous dashboard-loop fix was too aggressive — it treated routine `/auth/me` 401 probes (normal for unauthed users on app load) the same as genuine auth failures, so the circuit breaker would clear user state mid-OAuth, bouncing users back to login after successful Google sign-in.
 

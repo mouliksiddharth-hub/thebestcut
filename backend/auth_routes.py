@@ -98,7 +98,14 @@ async def process_session(request: SessionRequest, response: Response):
         value=session_token,
         httponly=True,
         secure=True,
-        samesite="none",
+        # `lax` (not `none`) — both frontend and backend are served same-origin
+        # behind the same Kubernetes ingress / Cloudflare host, so CSRF
+        # protection from `lax` is appropriate. Critically, Chrome incognito
+        # and Safari ITP both block `samesite=none` cookies set during OAuth
+        # callback redirects (treated as third-party), which caused the
+        # infinite login loop. `lax` allows the cookie to ride top-level
+        # navigations (including the OAuth bounce-back) and works in incognito.
+        samesite="lax",
         path="/",
         max_age=7 * 24 * 60 * 60
     )
@@ -123,5 +130,5 @@ async def logout(request: Request, response: Response):
     session_token = request.cookies.get("session_token")
     if session_token:
         await db.user_sessions.delete_one({"session_token": session_token})
-    response.delete_cookie(key="session_token", path="/")
+    response.delete_cookie(key="session_token", path="/", samesite="lax", secure=True)
     return {"message": "Logged out successfully"}
