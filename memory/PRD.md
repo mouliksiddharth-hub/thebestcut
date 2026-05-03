@@ -14,7 +14,28 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
-### URGENT: OAuth incognito infinite loop — root cause fixed (Feb 2026)
+### INCOGNITO OAUTH LOOP — Real root cause finally fixed (Feb 2026)
+Diagnosis via live Playwright network trace revealed the **platform-level ingress issue** the `samesite=lax` fix couldn't touch:
+
+**Cloudflare/K8s ingress in front of the backend rewrites the `Access-Control-Allow-Origin` response header to `*`**, while preserving `Access-Control-Allow-Credentials: true`. This combination is **illegal per the CORS spec** — browsers (especially Chrome incognito's stricter mode, and Safari ITP) silently drop the `Set-Cookie` header. Normal Chrome was lenient enough to sometimes accept it; incognito never did, so the session cookie was never stored → every `/auth/me` returned 401 → infinite login loop.
+
+Verified: backend at `localhost:8001` returns correct `ACAO: <origin>, ACAC: true`. Response reaching the browser through the ingress shows `ACAO: *, ACAC: true` — clear evidence of header rewrite.
+
+**Fix (cookie-independent auth):** switched to **Bearer token in `Authorization` header**, bypassing the cookie/CORS issue entirely:
+
+1. **Backend `/auth/session`** — response body now also includes `session_token` alongside the user fields. Cookie still set as defense-in-depth but no longer load-bearing.
+2. **Frontend `App.js`** — added `setSessionToken/getSessionToken` helpers persisting to `localStorage` (key: `tbc_session_token`). Axios request interceptor now attaches `Authorization: Bearer <token>` on every call.
+3. **AuthCallback** persists the token FIRST (before setUser / refreshUser / navigate) so every subsequent request authenticates via Bearer.
+4. **Logout + `auth:unauthorized` handler** clear the localStorage token.
+5. **Backend `get_current_user`** already supported Bearer tokens, so no backend auth logic changes were needed.
+
+**Verified end-to-end:**
+- Playwright test with **ZERO cookies** + token in localStorage: `/auth/me`, `/dashboard/stats`, `/agency/me` all return 200 ✅
+- Dashboard renders with "Welcome back, Nitin!", 999,999,999 credits, Admin plan ✅
+- All network requests carry `Authorization: Bearer <token>` ✅
+- Regression: 10/10 agency credit-gate + 28/28 agency refactor tests still pass
+
+### URGENT: OAuth incognito infinite loop — earlier samesite fix (Feb 2026)
 After the soft-auth-whitelist fix, the loop persisted **only in Chrome incognito**. Troubleshoot agent identified the root cause: backend cookie was set with `samesite="none"`, which Chrome incognito's stricter third-party cookie policy blocks during OAuth callback redirects (treated as third-party even though deployment is same-origin). Cookie silently rejected → every subsequent `/auth/me` returned 401 → loop.
 
 **One-line fix** in `/app/backend/auth_routes.py`:

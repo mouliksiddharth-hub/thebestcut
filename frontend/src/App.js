@@ -50,6 +50,42 @@ const api = axios.create({
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// BEARER TOKEN AUTH (defence against ingress CORS rewrite).
+//
+// The K8s/Cloudflare ingress in front of the backend rewrites
+// `Access-Control-Allow-Origin` to `*`. Combined with
+// `allow_credentials: true` this is an illegal CORS combo — Chrome incognito
+// (strict mode) silently drops the `Set-Cookie` header on /auth/session, so
+// the cookie-only auth path infinite-loops. Fix: also persist the session
+// token to localStorage and attach it as `Authorization: Bearer <token>` on
+// every request. Backend already supports Bearer tokens in get_current_user.
+// ──────────────────────────────────────────────────────────────────────────────
+const TOKEN_KEY = "tbc_session_token";
+
+export const setSessionToken = (tok) => {
+  try {
+    if (tok) localStorage.setItem(TOKEN_KEY, tok);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch (_) { /* storage blocked */ }
+};
+
+export const getSessionToken = () => {
+  try { return localStorage.getItem(TOKEN_KEY); }
+  catch (_) { return null; }
+};
+
+api.interceptors.request.use((config) => {
+  const tok = getSessionToken();
+  if (tok) {
+    config.headers = config.headers || {};
+    if (!config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${tok}`;
+    }
+  }
+  return config;
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
 // 401 & 402 GLOBAL HANDLER — HARDENED AGAINST INFINITE RETRY LOOPS **AND**
 // OVER-AGGRESSIVE REDIRECTS DURING OAUTH.
 //
@@ -182,6 +218,7 @@ function AuthProvider({ children }) {
     const handler = () => {
       setUser(null);
       setLoading(false);
+      setSessionToken(null);
       try {
         // Best-effort clear of any auth-ish storage callers may have left.
         localStorage.removeItem("session_token");
@@ -206,6 +243,7 @@ function AuthProvider({ children }) {
       console.error("Logout error:", error);
     }
     setUser(null);
+    setSessionToken(null);
     window.location.href = "/";
   };
 
@@ -252,13 +290,18 @@ function AuthCallback() {
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const response = await api.post("/auth/session", { session_id: sessionId });
+          // Persist the Bearer token FIRST — this is the cookie-independent
+          // auth path that works even when the ingress strips Set-Cookie in
+          // incognito. Do this before any subsequent request or re-render.
+          if (response.data?.session_token) {
+            setSessionToken(response.data.session_token);
+          }
           // Cookie is now set. Re-arm the 401 interceptor and seed context.
           resetAuthCircuitBreaker();
           setUser(response.data);
-          // Best-effort: confirm the cookie actually works by hitting /me.
-          // If this fails we still proceed — the setUser above has us covered
-          // for the Dashboard render, and the Dashboard's own /stats call
-          // will surface any genuine auth problem.
+          // Best-effort: confirm auth actually works by hitting /me. With
+          // the Bearer token now in localStorage, /auth/me should succeed
+          // regardless of cookie behaviour.
           try { await refreshUser(); } catch (_) { /* ignore */ }
           navigate('/dashboard', { replace: true, state: { user: response.data } });
           return;

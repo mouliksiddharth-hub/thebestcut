@@ -111,6 +111,16 @@ async def process_session(request: SessionRequest, response: Response):
     )
 
     user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    # Return the session_token in the response body as well so the frontend
+    # can persist it to localStorage and attach it as a `Bearer` header on
+    # subsequent requests. This is essential because the Kubernetes/Cloudflare
+    # ingress in front of the backend rewrites the `Access-Control-Allow-Origin`
+    # response header to `*`, which — combined with `allow_credentials: true` —
+    # violates the CORS spec and causes Chrome incognito (strictest mode) to
+    # silently drop the `Set-Cookie` header. Bearer tokens in the body
+    # bypass this ingress quirk entirely. The cookie path above is kept as
+    # a defense-in-depth fallback for clients where it does work.
+    user["session_token"] = session_token
     return user
 
 
