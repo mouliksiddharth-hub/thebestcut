@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Plus, Clock, CheckCircle2, AlertTriangle, ChevronRight, X, UserPlus, Loader } from "lucide-react";
+import { Plus, ChevronRight, X, UserPlus, Loader } from "lucide-react";
+import { api } from "../../App";
 
 const STATUS_CONFIG = {
   assigned: { label: "In Progress", color: "#F59E0B", bg: "bg-[#F59E0B]/10", text: "text-[#F59E0B]" },
@@ -12,47 +13,83 @@ const STAGE_LABELS = {
   storyboard: "Storyboard", production: "Production", delivery: "Delivery",
 };
 
+// Stages a vendor can be assigned to — `brief` is always the client/agency's
+// intake stage, never vendor work. Keep this list as the single source of
+// truth for the modal and the "All Stages" shortcut.
+const ASSIGNABLE_STAGES = Object.keys(STAGE_LABELS).filter((s) => s !== "brief");
+
 export default function VendorControlLayer({ projectId, onVendorClick }) {
-  const API = process.env.REACT_APP_BACKEND_URL;
   const [assignments, setAssignments] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [assigning, setAssigning] = useState(false);
+  const [assignError, setAssignError] = useState(null);
   const [selectedVendor, setSelectedVendor] = useState("");
-  const [selectedStage, setSelectedStage] = useState("script");
+  // Now a Set of stage keys — allows picking any subset OR all-at-once.
+  const [selectedStages, setSelectedStages] = useState(() => new Set(["script"]));
 
   useEffect(() => { fetchData(); }, [projectId]);
 
   const fetchData = async () => {
     try {
       const [aRes, vRes] = await Promise.all([
-        fetch(`${API}/api/agency/projects/${projectId}/assignments`, { credentials: "include" }),
-        fetch(`${API}/api/agency/vendors`, { credentials: "include" }),
+        api.get(`/agency/projects/${projectId}/assignments`),
+        api.get(`/agency/vendors`),
       ]);
-      const [aData, vData] = await Promise.all([aRes.json(), vRes.json()]);
-      setAssignments(Array.isArray(aData) ? aData : []);
-      setVendors(Array.isArray(vData) ? vData : []);
+      setAssignments(Array.isArray(aRes.data) ? aRes.data : []);
+      setVendors(Array.isArray(vRes.data) ? vRes.data : []);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
 
+  const allSelected = ASSIGNABLE_STAGES.every((s) => selectedStages.has(s));
+
+  const toggleStage = (stage) => {
+    setSelectedStages((prev) => {
+      const next = new Set(prev);
+      if (next.has(stage)) next.delete(stage); else next.add(stage);
+      return next;
+    });
+  };
+
+  const toggleAllStages = () => {
+    setSelectedStages(allSelected ? new Set() : new Set(ASSIGNABLE_STAGES));
+  };
+
   const assignVendor = async () => {
-    if (!selectedVendor || !selectedStage) return;
+    if (!selectedVendor || selectedStages.size === 0) return;
     setAssigning(true);
-    try {
-      await fetch(`${API}/api/agency/projects/${projectId}/stages/${selectedStage}/assign`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ vendor_email: selectedVendor }),
-      });
+    setAssignError(null);
+    const stages = [...selectedStages];
+    const failed = [];
+    // Backend endpoint is one-stage-per-call; fan out in parallel and
+    // collect any stages that failed so we can surface them to the user.
+    await Promise.all(stages.map(async (stage) => {
+      try {
+        await api.put(
+          `/agency/projects/${projectId}/stages/${stage}/assign`,
+          { vendor_email: selectedVendor }
+        );
+      } catch (e) {
+        // 402 is handled globally (CreditPaywall); swallow here.
+        if (e?.response?.status !== 402) failed.push(stage);
+      }
+    }));
+
+    if (failed.length === 0) {
       setShowModal(false);
       setSelectedVendor("");
-      setSelectedStage("script");
+      setSelectedStages(new Set(["script"]));
       fetchData();
-    } catch (e) { console.error(e); }
-    finally { setAssigning(false); }
+    } else {
+      setAssignError(
+        `Couldn't assign ${failed.length} of ${stages.length} stages` +
+        ` (${failed.map((s) => STAGE_LABELS[s]).join(", ")}). Other stages were assigned successfully.`
+      );
+      fetchData();
+    }
+    setAssigning(false);
   };
 
   // Group assignments by vendor for card display
@@ -166,34 +203,67 @@ export default function VendorControlLayer({ projectId, onVendorClick }) {
               </div>
 
               <div>
-                <label className="text-sm font-semibold mb-1.5 block">Assign to Stage</label>
-                <div className="flex flex-wrap gap-2">
-                  {Object.entries(STAGE_LABELS).filter(([k]) => k !== "brief").map(([key, label]) => (
-                    <button
-                      key={key}
-                      onClick={() => setSelectedStage(key)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-                        selectedStage === key
-                          ? "bg-[#141414] text-white border-[#141414]"
-                          : "bg-white text-[#141414b2] border-black/[0.08] hover:bg-[#f2f1ee]"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="flex items-baseline justify-between mb-1.5">
+                  <label className="text-sm font-semibold">Assign to Stages</label>
+                  <span className="text-[11px] text-[#141414]/40">Pick any or choose All Stages</span>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={toggleAllStages}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                      allSelected
+                        ? "bg-[#E63946] text-white border-[#E63946]"
+                        : "bg-white text-[#E63946] border-[#E63946]/40 hover:bg-[#E63946]/5"
+                    }`}
+                    data-testid="stage-toggle-all"
+                  >
+                    {allSelected ? "✓ All Stages" : "All Stages"}
+                  </button>
+                  {ASSIGNABLE_STAGES.map((key) => {
+                    const active = selectedStages.has(key);
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => toggleStage(key)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                          active
+                            ? "bg-[#141414] text-white border-[#141414]"
+                            : "bg-white text-[#141414b2] border-black/[0.08] hover:bg-[#f2f1ee]"
+                        }`}
+                        data-testid={`stage-toggle-${key}`}
+                      >
+                        {STAGE_LABELS[key]}
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedStages.size > 0 && (
+                  <p className="text-[11px] text-[#141414]/50 mt-2" data-testid="stages-count-summary">
+                    Assigning to {selectedStages.size} stage{selectedStages.size === 1 ? "" : "s"}.
+                  </p>
+                )}
               </div>
+
+              {assignError && (
+                <div className="p-3 rounded-lg bg-[#E63946]/10 text-xs text-[#E63946]" data-testid="assign-error">
+                  {assignError}
+                </div>
+              )}
             </div>
 
             <div className="flex gap-3 mt-6">
               <button onClick={() => setShowModal(false)} className="btn-secondary flex-1 py-2.5 text-sm">Cancel</button>
               <button
                 onClick={assignVendor}
-                disabled={!selectedVendor || assigning}
+                disabled={!selectedVendor || selectedStages.size === 0 || assigning}
                 className="btn-primary flex-1 py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
                 data-testid="confirm-assign-btn"
               >
-                {assigning ? <Loader className="w-4 h-4 animate-spin" /> : "Assign Vendor"}
+                {assigning
+                  ? <Loader className="w-4 h-4 animate-spin" />
+                  : selectedStages.size > 1
+                    ? `Assign to ${selectedStages.size} stages`
+                    : "Assign Vendor"}
               </button>
             </div>
           </div>

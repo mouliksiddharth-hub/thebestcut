@@ -14,6 +14,18 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Vendor: assign to all stages (Feb 2026)
+The "Assign Vendor" modal in `VendorControlLayer.jsx` previously let you pick exactly ONE stage at a time. Upgraded to multi-select with an "All Stages" shortcut:
+
+- **New "All Stages" pill** at the start of the stage picker — toggles every assignable stage (script, character, storyboard, production, delivery; brief is excluded since it's intake-only) on/off in one click.
+- **Individual stage pills** now behave as multi-select — click to toggle. State is a `Set<string>`.
+- **Live summary** under the picker: "Assigning to N stage(s)."
+- **Confirm button label** adapts: "Assign Vendor" (single) / "Assign to N stages" (multi).
+- **Parallel fan-out**: backend endpoint is still one-stage-per-call, so the client issues N parallel `PUT /agency/projects/{id}/stages/{stage}/assign` requests via `Promise.all`. If any subset fails, successes are kept and a friendly error lists the failed stages.
+- **Migrated to `api` axios instance** from raw `fetch()` — Bearer token now attached automatically so the modal works in incognito without the cookie hack.
+
+**Verified end-to-end**: 5 parallel PUTs → HTTP 200 each → all 5 assignments persisted and returned via `GET /assignments`. Playwright UI asserts: "All Stages" selects 5, deselecting Production leaves 4, button label reads "Assign to 4 stages". 10/10 credit-gate + 28/28 agency-refactor + 8/8 delete-rename regressions still green.
+
 ### Delete projects + rename agency (Feb 2026)
 
 **Backend**
