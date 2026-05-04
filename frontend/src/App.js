@@ -86,6 +86,46 @@ api.interceptors.request.use((config) => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// GLOBAL `window.fetch` BEARER WRAPPER.
+//
+// Many agency pages still use raw `fetch()` for historical reasons. They work
+// fine in normal browsers thanks to the session cookie, but silently break in
+// incognito (where the ingress CORS rewrite drops the Set-Cookie header). One
+// surgical fix avoids having to migrate 100+ call sites individually:
+// monkey-patch `window.fetch` so every request to OUR backend picks up the
+// Bearer token + credentials automatically. Third-party fetches pass through
+// untouched so we never leak the token outside our origin.
+// ──────────────────────────────────────────────────────────────────────────────
+if (typeof window !== "undefined" && !window.__tbc_fetch_patched__) {
+  window.__tbc_fetch_patched__ = true;
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    try {
+      const url = typeof input === "string" ? input
+                : input instanceof URL ? input.toString()
+                : input?.url || "";
+      const sameBackend = BACKEND_URL && url.startsWith(BACKEND_URL);
+      if (sameBackend) {
+        const tok = getSessionToken();
+        const headers = new Headers(
+          init.headers ||
+          (typeof input !== "string" && !(input instanceof URL) ? input.headers : undefined)
+        );
+        if (tok && !headers.has("Authorization")) {
+          headers.set("Authorization", `Bearer ${tok}`);
+        }
+        init = {
+          ...init,
+          headers,
+          credentials: init.credentials || "include",
+        };
+      }
+    } catch (_) { /* never let auth-injection break a fetch */ }
+    return _origFetch(input, init);
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 // 401 & 402 GLOBAL HANDLER — HARDENED AGAINST INFINITE RETRY LOOPS **AND**
 // OVER-AGGRESSIVE REDIRECTS DURING OAUTH.
 //

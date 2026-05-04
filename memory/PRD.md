@@ -14,6 +14,27 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Global `window.fetch` Bearer wrapper (Feb 2026)
+**Problem:** 19 agency pages (ProjectView, StoryboardStage, CharacterStage, ScriptStage, DeliveryStage, ProductionStage, CommunicationPanel, TemplateMarketplace, RevenueAnalytics, etc.) made **~101 raw `fetch()` calls** using `credentials: "include"`. These worked in normal Chrome thanks to the session cookie but **silently broke in incognito** (where the ingress CORS rewrite drops the Set-Cookie header) — every stage would render empty / "not found".
+
+**Fix:** one surgical monkey-patch in `App.js` wraps `window.fetch` once:
+- Detects requests going to our own backend (`REACT_APP_BACKEND_URL/...`)
+- Attaches `Authorization: Bearer <token>` from localStorage if missing
+- Ensures `credentials: "include"` so cookies also ride when they work
+- Third-party fetches pass through untouched — zero risk of leaking the token
+- Idempotent via `window.__tbc_fetch_patched__` flag (safe under hot reload / StrictMode)
+
+**Verified end-to-end (incognito simulation — zero cookies)**:
+- Created `FetchPatchTest` project via API
+- Visited `/agency/projects/{id}` in a cookie-less Playwright context with only the Bearer token in localStorage
+- All 25 API requests carried `Authorization: Bearer <token>` ✅
+- Project name "FetchPatchTest" rendered in the header ✅
+- All tabs (Brief, Script, Character, Storyboard, Production, Delivery) loaded their data (6 project fetches, 6 assignments, 4 brief fetches — all succeeded) ✅
+- Add Vendor modal with "All Stages" toggle functional ✅
+- **Regression suite green**: 10/10 credit-gate + 28/28 agency refactor + 8/8 delete-rename = 46/46
+
+**Zero file churn** — none of the 19 existing pages needed code changes. Every current and future raw `fetch()` call to our backend now auto-authenticates.
+
 ### Vendor: assign to all stages (Feb 2026)
 The "Assign Vendor" modal in `VendorControlLayer.jsx` previously let you pick exactly ONE stage at a time. Upgraded to multi-select with an "All Stages" shortcut:
 
