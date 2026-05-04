@@ -1,9 +1,9 @@
 import { useState, useEffect, createContext, useContext } from "react";
 import { useNavigate, useLocation, Link, Outlet } from "react-router-dom";
-import { useAuth } from "../../App";
+import { useAuth, api } from "../../App";
 import {
   LayoutDashboard, FolderKanban, Users, UserCheck, Settings,
-  Plus, ChevronRight, Menu, X, LogOut, ShoppingBag, BarChart3, TrendingUp
+  Plus, ChevronRight, Menu, X, LogOut, ShoppingBag, BarChart3, TrendingUp, Pencil, Check
 } from "lucide-react";
 
 const AgencyContext = createContext(null);
@@ -19,6 +19,30 @@ export default function AgencyLayout() {
   const [showSetup, setShowSetup] = useState(false);
   const [agencyName, setAgencyName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Inline agency-rename state. Only the owner or an agency-admin member can
+  // edit; demo users are blocked by the backend's `require_paid_user` anyway.
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [savingName, setSavingName] = useState(false);
+
+  const canRenameAgency = !!agency && (agencyRole === "admin");
+
+  const saveAgencyName = async () => {
+    const next = draftName.trim();
+    if (!next || next === agency?.name) { setEditingName(false); return; }
+    setSavingName(true);
+    try {
+      const res = await api.put("/agency/rename", { name: next });
+      setAgency(res.data);
+      setEditingName(false);
+    } catch (err) {
+      console.error(err);
+      if (err?.response?.status === 403) alert("Only the agency owner can rename this workspace.");
+      // 402 is handled globally by CreditPaywall.
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -34,8 +58,11 @@ export default function AgencyLayout() {
 
   const fetchAgency = async () => {
     try {
-      const res = await fetch(`${API}/api/agency/me`, { credentials: "include" });
-      const data = await res.json();
+      // Use axios `api` instance so the Bearer token is attached (raw fetch
+      // bypasses our interceptor and silently fails when the ingress strips
+      // Set-Cookie — same bug that caused the incognito OAuth loop).
+      const res = await api.get("/agency/me");
+      const data = res.data;
       if (data.agency) {
         setAgency(data.agency);
         setAgencyRole(data.role);
@@ -52,14 +79,8 @@ export default function AgencyLayout() {
   const createAgency = async () => {
     if (!agencyName.trim()) return;
     try {
-      const res = await fetch(`${API}/api/agency/create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ name: agencyName })
-      });
-      const data = await res.json();
-      setAgency(data);
+      const res = await api.post("/agency/create", { name: agencyName });
+      setAgency(res.data);
       setAgencyRole("admin");
       setShowSetup(false);
     } catch (err) {
@@ -166,15 +187,57 @@ export default function AgencyLayout() {
         <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#f2f1ee] border-r border-black/[0.06] transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static lg:flex-shrink-0`}>
           <div className="flex flex-col h-full">
             <div className="p-5 border-b border-black/[0.06]">
-              <Link to="/agency" className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-[#E63946] rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-sm">TB</span>
-                </div>
-                <div>
-                  <p className="font-bold text-sm leading-tight">{agency?.name || "Agency"}</p>
-                  <p className="text-[#141414b2] text-xs">Agency Mode</p>
-                </div>
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link to="/agency" className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="w-8 h-8 bg-[#E63946] rounded-lg flex items-center justify-center flex-shrink-0">
+                    <span className="text-white font-bold text-sm">TB</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {editingName ? (
+                      <input
+                        autoFocus
+                        value={draftName}
+                        onChange={e => setDraftName(e.target.value)}
+                        onClick={e => e.preventDefault()}
+                        onKeyDown={e => {
+                          if (e.key === "Enter") { e.preventDefault(); saveAgencyName(); }
+                          if (e.key === "Escape") { e.preventDefault(); setEditingName(false); }
+                        }}
+                        onBlur={saveAgencyName}
+                        disabled={savingName}
+                        className="w-full text-sm font-bold bg-white border border-[#E63946]/50 rounded px-1.5 py-0.5 outline-none focus:border-[#E63946]"
+                        data-testid="agency-rename-input"
+                      />
+                    ) : (
+                      <p className="font-bold text-sm leading-tight truncate" data-testid="agency-name-display">
+                        {agency?.name || "Agency"}
+                      </p>
+                    )}
+                    <p className="text-[#141414b2] text-xs">Agency Mode</p>
+                  </div>
+                </Link>
+                {canRenameAgency && !editingName && (
+                  <button
+                    onClick={() => { setDraftName(agency?.name || ""); setEditingName(true); }}
+                    className="p-1 rounded-md hover:bg-black/[0.06] text-[#141414b2] hover:text-[#141414] flex-shrink-0"
+                    title="Rename agency"
+                    data-testid="agency-rename-btn"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {editingName && (
+                  <button
+                    onClick={saveAgencyName}
+                    disabled={savingName}
+                    className="p-1 rounded-md hover:bg-black/[0.06] text-[#10B981] flex-shrink-0"
+                    title="Save"
+                    data-testid="agency-rename-save-btn"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <nav className="flex-1 p-3 space-y-1">

@@ -73,6 +73,38 @@ async def get_my_agency(request: Request):
     agency = await _s.db.agencies.find_one({"agency_id": member["agency_id"]}, {"_id": 0})
     return {"agency": agency, "role": member["role"], "user": user}
 
+
+class RenameAgencyRequest(BaseModel):
+    name: str
+
+
+@_s.router.put("/rename")
+async def rename_agency(body: RenameAgencyRequest, request: Request):
+    """Rename the user's agency. Only the creator or a member with `admin`
+    role (or a platform Emergent-admin) is authorized."""
+    user = await require_paid_user(request)
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Agency name cannot be empty")
+
+    member = await _s.db.agency_members.find_one({"user_id": user["user_id"]}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="No agency found")
+    agency = await _s.db.agencies.find_one({"agency_id": member["agency_id"]}, {"_id": 0})
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency record missing")
+    is_creator = agency.get("created_by") == user["user_id"]
+    is_agency_admin = member.get("role") == "admin"
+    if not (is_creator or is_agency_admin or _is_admin(user)):
+        raise HTTPException(status_code=403, detail="Only the agency owner or an admin can rename")
+
+    await _s.db.agencies.update_one(
+        {"agency_id": agency["agency_id"]},
+        {"$set": {"name": name, "updated_at": datetime.now(timezone.utc).isoformat()}},
+    )
+    updated = await _s.db.agencies.find_one({"agency_id": agency["agency_id"]}, {"_id": 0})
+    return updated
+
 # ============ MEMBERS ============
 
 @_s.router.post("/members/invite")

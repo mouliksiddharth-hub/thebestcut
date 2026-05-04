@@ -14,6 +14,19 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Delete projects + rename agency (Feb 2026)
+
+**Backend**
+- `DELETE /api/agency/projects/{project_id}` — owner / agency-admin / Emergent-admin only. Cascade-deletes across 18 per-project collections (briefs, brief_attachments, characters, character_guides, storyboards, storyboard_references/assets/scenes, scripts, script_references, production_files, delivery_files, delivery_reviews, comments, activity, timeline, chat_messages, assignments, reminders). Returns `{project_id, deleted: true, cascade: {...counts}}`.
+- `PUT /api/agency/rename` — agency creator / admin role only. Takes `{name}`, rejects empty strings with 400, 403 for non-admins, 404 when user has no agency.
+
+**Frontend**
+- `ProjectsList.jsx` rewritten with a hover-revealed `⋯` menu on every kanban card + list row that opens a "Delete project" action, backed by a destructive confirmation modal listing every cascading artefact. Uses the Bearer-aware `api` axios instance.
+- `AgencyLayout.jsx` sidebar brand block is now an inline editable name with pencil/check affordances. Only admin-role users see the pencil. Enter saves, Esc cancels, blur auto-saves.
+- Fixed a latent bug: `AgencyLayout` was using raw `fetch()` instead of the `api` axios instance, so in incognito (where the ingress strips Set-Cookie) the sidebar showed "Agency" instead of the real name. Switched to `api.get/post` so the Bearer token goes along.
+
+**Verified** via `/app/tests/smoke_agency_delete_rename.py` — 8/8 passing: admin/non-admin/unauth matrix for both endpoints, cascade counts confirmed across all seeded child collections, project record gone from DB after delete. Also confirmed via Playwright: rename pencil appears, delete menu + modal render correctly.
+
 ### INCOGNITO OAUTH LOOP — Real root cause finally fixed (Feb 2026)
 Diagnosis via live Playwright network trace revealed the **platform-level ingress issue** the `samesite=lax` fix couldn't touch:
 

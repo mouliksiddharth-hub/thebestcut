@@ -99,6 +99,54 @@ async def rename_project(project_id: str, body: RenameProjectRequest, request: R
     updated = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
     return updated
 
+
+@_s.router.delete("/projects/{project_id}")
+async def delete_project(project_id: str, request: Request):
+    """Delete a project and every artefact attached to it.
+
+    Cascades across all stage collections (briefs, characters, storyboards,
+    scripts, production files, delivery files/reviews, comments, activity,
+    timeline, chat, assignments) so no orphan records remain.
+    """
+    user = await require_paid_user(request)
+
+    project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Authorization: project owner, agency admin, or Emergent admin may delete.
+    member = await _s.db.agency_members.find_one(
+        {"user_id": user["user_id"], "agency_id": project.get("agency_id")},
+        {"_id": 0},
+    )
+    is_owner = project.get("created_by") == user["user_id"]
+    is_agency_admin = bool(member and member.get("role") == "admin")
+    if not (is_owner or is_agency_admin or _is_admin(user)):
+        raise HTTPException(status_code=403, detail="Only the project owner or an agency admin can delete this project")
+
+    # Cascade delete across every per-project collection in the app.
+    collections_to_purge = [
+        "projects",                # the project itself
+        "briefs", "brief_attachments",
+        "characters", "character_guides",
+        "storyboards", "storyboard_references", "storyboard_assets", "storyboard_scenes",
+        "scripts", "script_references",
+        "production_files",
+        "delivery_files", "delivery_reviews",
+        "comments", "activity", "timeline", "chat_messages",
+        "assignments",
+        "reminders",
+    ]
+    counts = {}
+    for coll in collections_to_purge:
+        if coll == "projects":
+            res = await _s.db.projects.delete_one({"project_id": project_id})
+        else:
+            res = await _s.db[coll].delete_many({"project_id": project_id})
+        counts[coll] = res.deleted_count
+
+    return {"project_id": project_id, "deleted": True, "cascade": counts}
+
 # ============ APPROVAL GATES ============
 
 @_s.router.put("/projects/{project_id}/stages/{stage}/approve")

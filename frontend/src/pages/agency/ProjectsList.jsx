@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { useAgency } from "./AgencyLayout";
-import { Plus, FolderKanban, ChevronRight, Search } from "lucide-react";
+import { Plus, FolderKanban, ChevronRight, Search, Trash2, MoreHorizontal } from "lucide-react";
+import { api } from "../../App";
 
 const STAGE_LABELS = {
   brief: "Brief", character: "Character", storyboard: "Storyboard",
@@ -20,16 +20,39 @@ export default function ProjectsList() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState("kanban");
-  const API = process.env.REACT_APP_BACKEND_URL;
+  // null = no modal; otherwise the project being confirmed for deletion
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => { fetchProjects(); }, []);
 
   const fetchProjects = async () => {
     try {
-      const res = await fetch(`${API}/api/agency/projects`, { credentials: "include" });
-      setProjects(await res.json());
+      const res = await api.get("/agency/projects");
+      setProjects(res.data);
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
+  };
+
+  const doDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/agency/projects/${confirmDelete.project_id}`);
+      setProjects(ps => ps.filter(p => p.project_id !== confirmDelete.project_id));
+      setConfirmDelete(null);
+    } catch (err) {
+      console.error(err);
+      if (err?.response?.status === 403) {
+        alert("Only the project owner or an agency admin can delete this project.");
+      } else if (err?.response?.status === 402) {
+        // global CreditPaywall will have popped; no-op
+      } else {
+        alert("Failed to delete project. Please try again.");
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const filtered = projects.filter(p =>
@@ -77,15 +100,88 @@ export default function ProjectsList() {
           </Link>
         </div>
       ) : viewMode === "kanban" ? (
-        <KanbanView projects={filtered} />
+        <KanbanView projects={filtered} onAskDelete={setConfirmDelete} />
       ) : (
-        <ListView projects={filtered} />
+        <ListView projects={filtered} onAskDelete={setConfirmDelete} />
+      )}
+
+      {confirmDelete && (
+        <DeleteProjectModal
+          project={confirmDelete}
+          deleting={deleting}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={doDelete}
+        />
       )}
     </div>
   );
 }
 
-function KanbanView({ projects }) {
+function ProjectMenu({ project, onAskDelete }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative" onClick={e => e.stopPropagation()}>
+      <button
+        onClick={e => { e.preventDefault(); e.stopPropagation(); setOpen(o => !o); }}
+        className="p-1.5 rounded-md hover:bg-black/[0.06] text-[#141414b2] hover:text-[#141414]"
+        data-testid={`project-menu-${project.project_id}`}
+        aria-label="Project actions"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full mt-1 z-20 min-w-[160px] bg-white rounded-lg shadow-lg border border-black/[0.06] py-1">
+            <button
+              onClick={e => { e.preventDefault(); setOpen(false); onAskDelete(project); }}
+              className="w-full text-left px-3 py-2 text-sm text-[#E63946] hover:bg-[#E63946]/10 flex items-center gap-2"
+              data-testid={`delete-project-btn-${project.project_id}`}
+            >
+              <Trash2 className="w-4 h-4" /> Delete project
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function DeleteProjectModal({ project, deleting, onCancel, onConfirm }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="delete-project-modal">
+      <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl">
+        <div className="w-10 h-10 bg-[#E63946]/10 rounded-lg flex items-center justify-center mb-4">
+          <Trash2 className="w-5 h-5 text-[#E63946]" />
+        </div>
+        <h2 className="text-xl font-bold mb-2">Delete "{project.name}"?</h2>
+        <p className="text-sm text-[#141414b2] mb-6">
+          This permanently deletes the project along with <strong>every brief, character, script, storyboard, production file, and delivery asset</strong> attached to it. This cannot be undone.
+        </p>
+        <div className="flex gap-3 justify-end">
+          <button
+            onClick={onCancel}
+            disabled={deleting}
+            className="px-4 py-2 rounded-lg text-sm font-medium text-[#141414b2] hover:text-[#141414] hover:bg-black/[0.04]"
+            data-testid="delete-project-cancel-btn"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={deleting}
+            className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#E63946] text-white hover:bg-[#d62b3a] disabled:opacity-60"
+            data-testid="delete-project-confirm-btn"
+          >
+            {deleting ? "Deleting…" : "Delete forever"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KanbanView({ projects, onAskDelete }) {
   return (
     <div className="grid grid-cols-6 gap-3 min-h-[60vh]" data-testid="kanban-view">
       {STAGES.map(stage => {
@@ -101,17 +197,21 @@ function KanbanView({ projects }) {
             </div>
             <div className="flex-1 space-y-2">
               {stageProjects.map(project => (
-                <Link
-                  key={project.project_id}
-                  to={`/agency/projects/${project.project_id}`}
-                  className="block p-3 rounded-lg bg-[#f2f1ee] border border-black/[0.06] hover:border-black/[0.06] transition-all"
-                  data-testid={`kanban-card-${project.project_id}`}
-                >
-                  <p className="text-sm font-medium mb-1 truncate">{project.name}</p>
-                  {project.client_name && (
-                    <p className="text-xs text-[#141414b2] truncate">{project.client_name}</p>
-                  )}
-                </Link>
+                <div key={project.project_id} className="relative group">
+                  <Link
+                    to={`/agency/projects/${project.project_id}`}
+                    className="block p-3 rounded-lg bg-[#f2f1ee] border border-black/[0.06] hover:border-black/[0.06] transition-all pr-9"
+                    data-testid={`kanban-card-${project.project_id}`}
+                  >
+                    <p className="text-sm font-medium mb-1 truncate">{project.name}</p>
+                    {project.client_name && (
+                      <p className="text-xs text-[#141414b2] truncate">{project.client_name}</p>
+                    )}
+                  </Link>
+                  <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <ProjectMenu project={project} onAskDelete={onAskDelete} />
+                  </div>
+                </div>
               ))}
             </div>
           </div>
@@ -121,7 +221,7 @@ function KanbanView({ projects }) {
   );
 }
 
-function ListView({ projects }) {
+function ListView({ projects, onAskDelete }) {
   return (
     <div className="card overflow-hidden" data-testid="list-view">
       <table className="w-full">
@@ -163,9 +263,12 @@ function ListView({ projects }) {
                   </div>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <Link to={`/agency/projects/${project.project_id}`}>
-                    <ChevronRight className="w-4 h-4 text-[#141414b2]" />
-                  </Link>
+                  <div className="flex items-center justify-end gap-1">
+                    <ProjectMenu project={project} onAskDelete={onAskDelete} />
+                    <Link to={`/agency/projects/${project.project_id}`}>
+                      <ChevronRight className="w-4 h-4 text-[#141414b2]" />
+                    </Link>
+                  </div>
                 </td>
               </tr>
             );
