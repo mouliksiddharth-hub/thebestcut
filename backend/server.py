@@ -189,8 +189,8 @@ TEMPLATES = [
         "template_id": "ugc_with_product",
         "name": "Skincare Product Promo",
         "description": "UGC-style video featuring a physical product on screen",
-        "example_video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-        "example_thumbnail_url": "https://static.prod-images.emergentagent.com/jobs/364357a1-eb36-40e9-84ad-45366de1d4e3/images/0c4392e7fa4c6c422d215b1ac6aed365f9cde5f6145de8c71efafebc5eb78ac6.png",
+        "example_video_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/v1777964599/template-previews/skincare_promo_v1.mp4",
+        "example_thumbnail_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/so_1,w_400,c_fill,q_auto,f_jpg/v1777964599/template-previews/skincare_promo_v1.jpg",
         "is_live": True,
         "phase": 1,
         "best_for": "E-commerce, D2C, consumer goods"
