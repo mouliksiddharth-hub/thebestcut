@@ -13,7 +13,7 @@ export default function Templates() {
   // Local video files - same as landing page
   const templateVideos = {
     ugc_with_product: {
-      url: "/videos/with_product.mp4?v=4"
+      url: "/videos/with_product.mp4?v=6"
     },
     ugc_without_product: {
       url: "/videos/without_product.mp4?v=4"

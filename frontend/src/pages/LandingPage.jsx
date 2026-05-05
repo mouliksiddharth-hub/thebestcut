@@ -27,7 +27,7 @@ const LOCKED_TEMPLATES = [
 ];
 
 const templateVideos = {
-  ugc_with_product: { url: "/videos/with_product.mp4?v=5" },
+  ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
   ugc_without_product: { url: "/videos/without_product.mp4?v=4" }
 };
 
@@ -107,7 +107,7 @@ function VideoText({ children }) {
       >
         <video
           autoPlay muted loop playsInline
-          src="/videos/with_product.mp4"
+          src="/videos/with_product.mp4?v=6"
           className="absolute inset-0 w-full h-full object-cover"
           style={{ filter: "brightness(0.7) saturate(2) hue-rotate(-10deg)", mixBlendMode: "multiply" }}
         />
@@ -658,7 +658,7 @@ export default function LandingPage() {
                         ref={el => videoRefs.current[t.id] = el}
                         src={templateVideos[t.id].url}
                         className="absolute inset-0 w-full h-full object-cover"
-                        autoPlay loop muted playsInline
+                        autoPlay loop muted playsInline preload="auto"
                         onLoadedData={() => setLoading(p => ({ ...p, [t.id]: false }))}
                       />
                       <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
