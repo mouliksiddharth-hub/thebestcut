@@ -388,7 +388,11 @@ export default function CreateVideo() {
           </button>
           <div className="flex-1">
             <h1 className="text-xl font-bold">{template?.name}</h1>
-            <p className="text-sm text-[#141414b2]">Step {step} of {totalSteps}</p>
+            <p className="text-sm text-[#141414b2]">
+              Step {step} of {totalSteps}
+              {template?.duration_seconds ? ` · ~${template.duration_seconds}s output${template.duration_locked ? " (fixed)" : ""}` : ""}
+              {template?.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
+            </p>
           </div>
         </div>
         <div className="max-w-4xl mx-auto px-6 pb-4">
@@ -581,6 +585,16 @@ export default function CreateVideo() {
                 <p className="text-sm text-[#141414b2]">Template</p>
                 <p className="font-medium">{template?.name}</p>
               </div>
+              {(template?.duration_seconds || template?.credits_cost) && (
+                <div>
+                  <p className="text-sm text-[#141414b2]">Output</p>
+                  <p className="font-medium" data-testid="review-output-summary">
+                    {template?.duration_seconds ? `~${template.duration_seconds} seconds` : ""}
+                    {template?.duration_locked ? " (fixed length)" : ""}
+                    {template?.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
+                  </p>
+                </div>
+              )}
               <div>
                 <p className="text-sm text-[#141414b2]">Brand Brief</p>
                 <p className="font-medium">{formData.brand_brief}</p>

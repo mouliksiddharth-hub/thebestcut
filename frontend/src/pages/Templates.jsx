@@ -16,7 +16,7 @@ export default function Templates() {
       url: "/videos/with_product.mp4?v=6"
     },
     ugc_without_product: {
-      url: "/videos/without_product.mp4?v=4"
+      url: "/videos/without_product.mp4?v=5"
     }
   };
 
@@ -138,11 +138,26 @@ export default function Templates() {
 
                 {/* Info box at bottom */}
                 <div className="p-5 bg-[#f2f1ee]">
-                  <div className="flex items-center gap-2 mb-2">
+                  <div className="flex items-center gap-2 mb-2 flex-wrap">
                     <h3 className="text-lg font-bold">{template.name}</h3>
+                    {template.duration_locked && template.duration_seconds && (
+                      <span
+                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E63946]/10 text-[#E63946]"
+                        data-testid={`duration-badge-${template.template_id}`}
+                        title="This template renders at a fixed duration"
+                      >
+                        ~{template.duration_seconds}s · fixed
+                      </span>
+                    )}
                   </div>
                   <p className="text-[#141414b2] text-sm mb-2 line-clamp-2">{template.description}</p>
-                  <p className="text-xs text-[#141414b2] mb-4">Best for: {template.best_for} &middot; Up to 15 seconds</p>
+                  <p className="text-xs text-[#141414b2] mb-4">
+                    Best for: {template.best_for}
+                    {template.duration_seconds
+                      ? ` · ~${template.duration_seconds}s output${template.duration_locked ? " (fixed)" : ""}`
+                      : " · Up to 15 seconds"}
+                    {template.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
+                  </p>
 
                   {isLive ? (
                     <button

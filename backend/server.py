@@ -193,17 +193,23 @@ TEMPLATES = [
         "example_thumbnail_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/so_1,w_400,c_fill,q_auto,f_jpg/v1777964599/template-previews/skincare_promo_v1.jpg",
         "is_live": True,
         "phase": 1,
-        "best_for": "E-commerce, D2C, consumer goods"
+        "best_for": "E-commerce, D2C, consumer goods",
+        "duration_seconds": 30,
+        "duration_locked": True,
+        "credits_cost": 2000
     },
     {
         "template_id": "ugc_without_product",
         "name": "Brand Awareness",
         "description": "UGC-style video focused on the offer, emotion or message",
-        "example_video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-        "example_thumbnail_url": "https://images.pexels.com/photos/13929970/pexels-photo-13929970.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "example_video_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/v1778050117/template-previews/brand_awareness_v1.mp4",
+        "example_thumbnail_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/so_1,w_400,c_fill,q_auto,f_jpg/v1778050117/template-previews/brand_awareness_v1.jpg",
         "is_live": True,
         "phase": 1,
-        "best_for": "Platforms, apps, services"
+        "best_for": "Platforms, apps, services",
+        "duration_seconds": 15,
+        "duration_locked": True,
+        "credits_cost": 1000
     },
     {
         "template_id": "script_generator",
@@ -586,25 +592,31 @@ async def create_generation(
 ):
     """Create a new video generation"""
     user = await require_auth(request)
-    
-    # Check credits (admins bypass) — 1000 credits per video
-    is_admin = user.email in ADMIN_EMAILS
-    if not is_admin and user.credits_remaining < 1000:
-        raise HTTPException(status_code=403, detail="Not enough credits. You need 1,000 credits per video.")
-    
-    # Validate template
+
+    # Validate template (resolve cost FROM the template, not a hardcoded value —
+    # different templates run for different durations and price accordingly).
     template = None
     for t in TEMPLATES:
         if t["template_id"] == gen_request.template_id:
             template = t
             break
-    
+
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
-    
+
     if not template["is_live"]:
         raise HTTPException(status_code=400, detail="Template not available yet")
-    
+
+    cost = int(template.get("credits_cost", 1000))
+
+    # Check credits (admins bypass)
+    is_admin = user.email in ADMIN_EMAILS
+    if not is_admin and user.credits_remaining < cost:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Not enough credits. This video costs {cost} credits and you have {user.credits_remaining}."
+        )
+
     # Create generation
     generation_id = f"gen_{uuid.uuid4().hex[:12]}"
     generation_doc = {
@@ -616,16 +628,17 @@ async def create_generation(
         "output_url": None,
         "thumbnail_url": None,
         "progress": 0,
+        "credits_charged": cost,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
     }
     await db.generations.insert_one(generation_doc)
-    
-    # Deduct 1000 credits (skip for admins)
+
+    # Deduct credits (skip for admins)
     if not is_admin:
         await db.users.update_one(
             {"user_id": user.user_id},
-            {"$inc": {"credits_remaining": -1000}}
+            {"$inc": {"credits_remaining": -cost}}
         )
     
     # Start background generation (simulated)
@@ -682,20 +695,28 @@ async def regenerate_video(
 ):
     """Regenerate a video with same inputs"""
     user = await require_auth(request)
-    
-    # Check credits — 1000 per video
-    if user.credits_remaining < 1000:
-        raise HTTPException(status_code=403, detail="Not enough credits. You need 1,000 credits per video.")
-    
+
     # Get original generation
     original = await db.generations.find_one(
         {"generation_id": generation_id, "user_id": user.user_id},
         {"_id": 0}
     )
-    
+
     if not original:
         raise HTTPException(status_code=404, detail="Generation not found")
-    
+
+    # Resolve cost from the original's template (per-template pricing).
+    template = next((t for t in TEMPLATES if t["template_id"] == original["template_id"]), None)
+    cost = int(template.get("credits_cost", 1000)) if template else 1000
+
+    # Check credits (admins bypass)
+    is_admin = user.email in ADMIN_EMAILS
+    if not is_admin and user.credits_remaining < cost:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Not enough credits. Regenerating this video costs {cost} credits and you have {user.credits_remaining}."
+        )
+
     # Create new generation
     new_generation_id = f"gen_{uuid.uuid4().hex[:12]}"
     generation_doc = {
@@ -707,16 +728,18 @@ async def regenerate_video(
         "output_url": None,
         "thumbnail_url": None,
         "progress": 0,
+        "credits_charged": cost,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
     }
     await db.generations.insert_one(generation_doc)
-    
-    # Deduct 1000 credits
-    await db.users.update_one(
-        {"user_id": user.user_id},
-        {"$inc": {"credits_remaining": -1000}}
-    )
+
+    # Deduct credits (skip for admins)
+    if not is_admin:
+        await db.users.update_one(
+            {"user_id": user.user_id},
+            {"$inc": {"credits_remaining": -cost}}
+        )
     
     # Start background generation
     background_tasks.add_task(simulate_video_generation, new_generation_id, user.email)
