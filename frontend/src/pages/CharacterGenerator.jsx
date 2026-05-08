@@ -9,6 +9,15 @@ const GENDERS = ["Female", "Male", "Non-Binary"];
 const STYLES = ["Studio Portrait", "Cinematic", "Lifestyle", "Fashion Editorial"];
 const EXPRESSIONS = ["Confident", "Happy", "Serious", "Thoughtful", "Playful", "Neutral"];
 const ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+// Backend `FRAMING_MAP` keys (generator_routes.py:53) — keep these in sync with
+// that dict. All 4 variations of a generation use the SAME framing with
+// different seeds, so this is a single-select.
+const FRAMINGS = [
+  { val: "Headshot",  desc: "Head & shoulders, direct eye contact" },
+  { val: "Studio",    desc: "Three-quarter, soft rim lighting" },
+  { val: "Cinematic", desc: "Close-up, moody, shallow depth" },
+  { val: "Lifestyle", desc: "Candid, natural daylight" },
+];
 
 export default function CharacterGenerator() {
   const navigate = useNavigate();
@@ -19,6 +28,7 @@ export default function CharacterGenerator() {
   const [form, setForm] = useState({
     ethnicity: "South Asian", age: "25", gender: "Female",
     style: "Studio Portrait", expression: "Confident", aspect_ratio: "1:1",
+    framing: "Headshot",
     brief: "",
   });
 

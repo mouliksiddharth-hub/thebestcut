@@ -45,6 +45,68 @@ export default function StoryboardMaker() {
   const [uploading, setUploading] = useState({ char: false, scene: false, mood: false });
   const [error, setError] = useState("");
 
+  // ─── Brand Kits ───
+  // A "kit" snapshots a character ref + scene ref + style + aspect_ratio + seed
+  // so the user can re-use the same look across many storyboards. Backed by
+  // GET/POST/DELETE /generators/brand-kits in generator_routes.py.
+  const [brandKits, setBrandKits] = useState([]);
+  const [showKitPicker, setShowKitPicker] = useState(false);
+  const [showKitNameDialog, setShowKitNameDialog] = useState(false);
+  const [kitName, setKitName] = useState("");
+  const [savingKit, setSavingKit] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api.get("/generators/brand-kits");
+        setBrandKits(Array.isArray(r.data) ? r.data : []);
+      } catch (_) { /* unauth or no kits — fine, leave empty */ }
+    })();
+  }, []);
+
+  const applyKit = (kit) => {
+    if (kit.character_image_url) setCharacterImage({ file_url: kit.character_image_url, preview: kit.character_image_url });
+    if (kit.scene_image_url) setSceneImage({ file_url: kit.scene_image_url, preview: kit.scene_image_url });
+    if (kit.style) setStyle(kit.style);
+    if (kit.aspect_ratio) setAspectRatio(kit.aspect_ratio);
+    setShowKitPicker(false);
+  };
+
+  const deleteKit = async (kit_id) => {
+    if (!window.confirm("Delete this brand kit?")) return;
+    try {
+      await api.delete(`/generators/brand-kits/${kit_id}`);
+      setBrandKits(ks => ks.filter(k => k.kit_id !== kit_id));
+    } catch (e) {
+      setError(e.response?.data?.detail || "Failed to delete kit");
+    }
+  };
+
+  const saveAsKit = async () => {
+    if (!kitName.trim()) { setError("Name required"); return; }
+    setSavingKit(true);
+    setError("");
+    try {
+      const payload = {
+        name: kitName.trim(),
+        character_image_url: characterImage?.file_url || null,
+        scene_image_url: sceneImage?.file_url || null,
+        style,
+        aspect_ratio: aspectRatio,
+        seed: result?.seed || null,
+        character_bible: characterBible || null,
+      };
+      const r = await api.post("/generators/brand-kits", payload);
+      setBrandKits(ks => [r.data, ...ks]);
+      setShowKitNameDialog(false);
+      setKitName("");
+    } catch (e) {
+      setError(e.response?.data?.detail || "Failed to save kit");
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
   const generateCost = (autoPanels ? 5 : numPanels) * 100 * (twoPass ? 2 : 1);
 
   // ─── upload helpers ───
