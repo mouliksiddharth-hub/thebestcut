@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader, Zap, Download } from "lucide-react";
+import { ArrowLeft, Loader, Zap, Download, Check } from "lucide-react";
 import { api } from "../App";
 
 const ETHNICITIES = ["South Asian", "East Asian", "Caucasian", "African", "Latin American", "Middle Eastern", "Mixed"];
@@ -67,22 +67,6 @@ export default function CharacterGenerator() {
       </header>
 
       <main className="pt-24 pb-16 px-6 max-w-6xl mx-auto">
-        {/* Tabs */}
-        <div className="flex gap-2 mb-8 max-w-md" data-testid="char-tabs">
-          {[
-            { id: "realism", label: "Realism", sub: "200 credits", sample: "/samples/char_realism.png" },
-            { id: "hyperreal", label: "Hyper Realistic", sub: "300 credits", sample: "/samples/char_hyperreal.png" },
-          ].map(t => (
-            <button key={t.id} onClick={() => { setTab(t.id); setResult(null); }}
-              className={`flex-1 py-3 rounded-xl text-center transition-all border overflow-hidden ${tab === t.id ? "bg-[#141414] text-white border-[#141414]" : "bg-white text-[#141414b2] border-black/[0.06] hover:bg-[#f2f1ee]"}`}
-              data-testid={`tab-${t.id}`}>
-              <img src={t.sample} alt={t.label} className="w-full h-24 object-cover object-top mb-2" />
-              <p className="font-semibold text-sm">{t.label}</p>
-              <p className={`text-xs mt-0.5 ${tab === t.id ? "text-white/60" : "text-[#141414]/40"}`}>{t.sub}</p>
-            </button>
-          ))}
-        </div>
-
         <div className="grid lg:grid-cols-3 gap-8">
           {/* Left — Parameters */}
           <div className="space-y-5">
@@ -146,7 +130,7 @@ export default function CharacterGenerator() {
           </div>
 
           {/* Right — Output grid */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 space-y-6">
             {result ? (
               <div data-testid="char-output">
                 <div className="flex items-center justify-between mb-4">
@@ -194,6 +178,54 @@ export default function CharacterGenerator() {
                 )}
               </div>
             )}
+
+            {/* Model picker — portrait cards, below the preview, aesthetic.
+                Realism vs Hyper Realistic are two distinct fal models with
+                different credit costs, so make the choice feel like a
+                deliberate aesthetic decision rather than a tab switch. */}
+            <div data-testid="char-tabs">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-sm font-semibold uppercase tracking-wider text-[#141414]/60">Model</p>
+                <p className="text-xs text-[#141414]/40">Pick the look — same prompt, different render</p>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                {[
+                  { id: "realism",   label: "Realism",        sub: "200 credits", desc: "Editorial · clean light",     sample: "/samples/char_realism.png" },
+                  { id: "hyperreal", label: "Hyper Realistic", sub: "300 credits", desc: "Cinematic · skin detail × 2", sample: "/samples/char_hyperreal.png" },
+                ].map(t => {
+                  const active = tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => { setTab(t.id); setResult(null); }}
+                      className={`group relative aspect-[3/4] rounded-2xl overflow-hidden border-2 transition-all duration-200 ${
+                        active
+                          ? "border-[#E63946] shadow-[0_8px_24px_-12px_rgba(230,57,70,0.5)] -translate-y-0.5"
+                          : "border-black/[0.06] hover:border-black/20 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.15)]"
+                      }`}
+                      data-testid={`tab-${t.id}`}
+                    >
+                      <img src={t.sample} alt={t.label} className="absolute inset-0 w-full h-full object-cover" />
+                      {/* gradient mask so the label is always readable */}
+                      <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+                      {active && (
+                        <div className="absolute top-3 right-3 w-7 h-7 rounded-full bg-[#E63946] flex items-center justify-center shadow-lg">
+                          <Check className="w-4 h-4 text-white" strokeWidth={3} />
+                        </div>
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 p-4 text-left">
+                        <p className="font-bold text-white text-base leading-tight">{t.label}</p>
+                        <p className="text-white/70 text-[11px] mt-0.5">{t.desc}</p>
+                        <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm">
+                          <Zap className="w-3 h-3 text-white" />
+                          <span className="text-[11px] font-semibold text-white">{t.sub}</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       </main>
