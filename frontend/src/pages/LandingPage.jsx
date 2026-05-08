@@ -918,7 +918,7 @@ export default function LandingPage() {
               className="inline-flex items-center gap-2 px-10 py-4 rounded-full bg-[#E63946] text-white font-bold text-sm hover:bg-[#d62f3c] transition-colors"
               data-testid="final-cta"
               style={{ letterSpacing: "-0.4px" }}>
-              Start Creating for Free <ArrowRight className="w-4 h-4" />
+              Start Creating Now <ArrowRight className="w-4 h-4" />
             </button>
           </FadeIn>
         </div>
