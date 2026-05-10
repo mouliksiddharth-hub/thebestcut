@@ -16,7 +16,7 @@ export default function Templates() {
       url: "/videos/with_product.mp4?v=6"
     },
     ugc_without_product: {
-      url: "/videos/without_product.mp4?v=5"
+      url: "/videos/without_product.mp4?v=6"
     }
   };
 

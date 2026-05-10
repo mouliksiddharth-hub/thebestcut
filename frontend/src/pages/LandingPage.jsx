@@ -28,7 +28,7 @@ const LOCKED_TEMPLATES = [
 
 const templateVideos = {
   ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
-  ugc_without_product: { url: "/videos/without_product.mp4?v=5" }
+  ugc_without_product: { url: "/videos/without_product.mp4?v=6" }
 };
 
 const EDIT_TABS = [
