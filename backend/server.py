@@ -1,0 +1,1304 @@
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Form, BackgroundTasks
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from dotenv import load_dotenv
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+import logging
+import uuid
+import asyncio
+import httpx
+import shutil
+import base64
+from pathlib import Path
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timezone, timedelta
+from llm_shim import LlmChat, UserMessage, ImageContent
+import razorpay
+
+ROOT_DIR = Path(__file__).parent
+UPLOADS_DIR = ROOT_DIR / "uploads"
+UPLOADS_DIR.mkdir(exist_ok=True)
+load_dotenv(ROOT_DIR / '.env')
+
+# MongoDB connection
+mongo_url = os.environ['MONGO_URL']
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ['DB_NAME']]
+
+# Admin emails — bypass credit checks
+ADMIN_EMAILS = os.environ.get("ADMIN_EMAILS", "moulik.siddharth@gmail.com").split(",")
+
+# Razorpay setup
+RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID')
+RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET')
+razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
+
+# LLM key for image analysis
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+# Kept for backward compatibility within this file & agency_routes init signature
+EMERGENT_LLM_KEY = GEMINI_API_KEY
+
+# Create the main app
+app = FastAPI(title="TheBestCut API", version="1.0.0")
+
+# Create a router with the /api prefix
+api_router = APIRouter(prefix="/api")
+
+# Import and init agency routes
+from agency_routes import router as agency_router, init as agency_init
+agency_init(db, EMERGENT_LLM_KEY, UPLOADS_DIR)
+api_router.include_router(agency_router)
+
+# Import and init generator routes
+from generator_routes import router as generator_router, init as generator_init
+generator_init(db, UPLOADS_DIR)
+api_router.include_router(generator_router)
+
+# Import and init auth routes
+from auth_routes import router as auth_router, init as auth_init
+auth_init(db, None)  # require_auth set after definition below
+api_router.include_router(auth_router)
+
+# Import and init payment routes
+from payment_routes import router as payment_router, init as payment_init
+payment_init(db, None, razorpay_client, RAZORPAY_KEY_ID, None)  # set after definitions below
+api_router.include_router(payment_router)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# ============ MODELS ============
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    user_id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+    tier: str = "starter"
+    credits_remaining: int = 0
+    is_admin: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class UserSession(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    session_id: str
+    user_id: str
+    session_token: str
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Template(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    template_id: str
+    name: str
+    description: str
+    example_video_url: str
+    example_thumbnail_url: str
+    is_live: bool = True
+    phase: int = 1
+    best_for: str = ""
+
+class Generation(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    generation_id: str
+    user_id: str
+    template_id: str
+    status: str = "queued"  # queued, processing, completed, failed, expired
+    input_data: Dict[str, Any] = {}
+    output_url: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc) + timedelta(days=7))
+    progress: int = 0
+
+class PaymentTransaction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    transaction_id: str
+    user_id: Optional[str] = None
+    session_id: str
+    amount: float
+    currency: str = "inr"
+    package_id: str
+    status: str = "pending"
+    payment_status: str = "pending"
+    metadata: Dict[str, Any] = {}
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# ============ REQUEST/RESPONSE MODELS ============
+
+class GenerationCreateRequest(BaseModel):
+    template_id: str
+    input_data: Dict[str, Any]
+
+class ValidateUrlRequest(BaseModel):
+    url: str
+    check_type: str  # "product" or "logo"
+
+# ============ PRICING PACKAGES ============
+
+PRICING_PACKAGES = {
+    "starter": {"name": "Starter", "subtitle": "Pay as you go", "price": 2999, "currency": "inr", "credits": 1000, "videos_per_month": 1, "watermark": False, "priority_queue": False, "library_days": 7},
+    "subscription": {"name": "Subscription", "subtitle": "Monthly plan", "price": 9999, "currency": "inr", "credits": 5000, "videos_per_month": 5, "watermark": False, "priority_queue": True, "library_days": 30}
+}
+
+# ============ SAMPLE VIDEO DATA ============
+
+SAMPLE_VIDEOS = [
+    {
+        "id": "sample_1",
+        "template": "Skincare Product Promo",
+        "industry": "Skincare / D2C",
+        "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+        "thumbnail_url": "https://images.unsplash.com/photo-1762535120786-76238d9eeb0d?w=400"
+    },
+    {
+        "id": "sample_2",
+        "template": "Brand Awareness",
+        "industry": "Matrimonial / Platform",
+        "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+        "thumbnail_url": "https://images.pexels.com/photos/8117901/pexels-photo-8117901.jpeg?w=400"
+    },
+    {
+        "id": "sample_3",
+        "template": "Skincare Product Promo",
+        "industry": "Consumer Electronics",
+        "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+        "thumbnail_url": "https://images.unsplash.com/photo-1639426191907-ecbec8568bcb?w=400"
+    },
+    {
+        "id": "sample_4",
+        "template": "Brand Awareness",
+        "industry": "SaaS / App",
+        "video_url": "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+        "thumbnail_url": "https://images.pexels.com/photos/8360497/pexels-photo-8360497.jpeg?w=400"
+    }
+]
+
+# ============ TEMPLATES DATA ============
+
+TEMPLATES = [
+    {
+        "template_id": "ugc_with_product",
+        "name": "Skincare Product Promo",
+        "description": "UGC-style video featuring a physical product on screen",
+        "example_video_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/v1777964599/template-previews/skincare_promo_v1.mp4",
+        "example_thumbnail_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/so_1,w_400,c_fill,q_auto,f_jpg/v1777964599/template-previews/skincare_promo_v1.jpg",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "E-commerce, D2C, consumer goods",
+        "duration_seconds": 30,
+        "duration_locked": True,
+        "credits_cost": 2000
+    },
+    {
+        "template_id": "ugc_without_product",
+        "name": "Brand Awareness",
+        "description": "UGC-style video focused on the offer, emotion or message",
+        "example_video_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/v1778408970/template-previews/brand_awareness_v2.mp4",
+        "example_thumbnail_url": "https://res.cloudinary.com/dn7rqid7o/video/upload/so_1,w_400,c_fill,q_auto,f_jpg/v1778408970/template-previews/brand_awareness_v2.jpg",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "Platforms, apps, services",
+        "duration_seconds": 15,
+        "duration_locked": True,
+        "credits_cost": 1000
+    },
+    {
+        "template_id": "script_generator",
+        "name": "Script Generator",
+        "description": "AI-powered ad scripts — choose platform, tone, hook style. Get conversion-optimized copy in seconds.",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "All platforms, any ad format",
+        "route": "/script-generator"
+    },
+    {
+        "template_id": "character_generator",
+        "name": "Character Generator",
+        "description": "Create hyper-realistic brand characters. 4 variations: Talking Head, Studio, Cinematic, Casual.",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "Brand identity, UGC, avatars",
+        "route": "/character-generator"
+    },
+    {
+        "template_id": "storyboard_maker",
+        "name": "Storyboard Maker",
+        "description": "From script to visual storyboard. AI generates each panel with character consistency.",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "Pre-production, client pitches",
+        "route": "/storyboard-maker"
+    },
+    {
+        "template_id": "testimonial_reel",
+        "name": "Testimonial Reel",
+        "description": "Social proof video ads featuring customer testimonials and reviews",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Social proof ads"
+    },
+    {
+        "template_id": "brand_story",
+        "name": "Brand Story",
+        "description": "Origin narrative video that tells your brand's story in a compelling way",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Brand identity, awareness"
+    },
+    {
+        "template_id": "product_showcase",
+        "name": "Product Showcase",
+        "description": "Hero product shots with cinematic framing and lighting",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Premium products, launches"
+    },
+    {
+        "template_id": "comparison_ad",
+        "name": "Comparison Ad",
+        "description": "Before vs after comparison videos that highlight product benefits",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Before vs after"
+    },
+    {
+        "template_id": "tutorial_style",
+        "name": "Tutorial Style",
+        "description": "How-to content videos that educate and convert",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "How-to content"
+    },
+    {
+        "template_id": "cinematic_promo",
+        "name": "Cinematic Promo",
+        "description": "High-end brand film with cinematic production quality",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "High-end brand film"
+    },
+    {
+        "template_id": "app_demo_walk",
+        "name": "App Demo Walk",
+        "description": "Feature highlight videos for apps and software products",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Feature highlights"
+    },
+    {
+        "template_id": "event_teaser",
+        "name": "Event Teaser",
+        "description": "Launch and hype videos for events, releases and announcements",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": False,
+        "phase": 2,
+        "best_for": "Launch & hype"
+    }
+]
+
+# ============ HELPER FUNCTIONS ============
+
+async def get_current_user(request: Request) -> Optional[User]:
+    """Get current user from session token in cookie or header"""
+    session_token = request.cookies.get("session_token")
+    if not session_token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            session_token = auth_header.split(" ")[1]
+    
+    if not session_token:
+        return None
+    
+    session = await db.user_sessions.find_one({"session_token": session_token}, {"_id": 0})
+    if not session:
+        return None
+    
+    # Check expiry
+    expires_at = session.get("expires_at")
+    if isinstance(expires_at, str):
+        expires_at = datetime.fromisoformat(expires_at)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        return None
+    
+    user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
+    if not user:
+        return None
+    
+    return User(**user)
+
+async def require_auth(request: Request) -> User:
+    """Require authenticated user"""
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+# Wire require_auth into sub-routers now that it's defined
+import auth_routes
+import payment_routes
+auth_routes.require_auth = require_auth
+payment_routes.require_auth = require_auth
+payment_routes.PRICING_PACKAGES = PRICING_PACKAGES
+
+async def send_slack_notification(text: str, blocks: Optional[list] = None):
+    """Post a message to the Slack webhook (replaces all email notifications)."""
+    webhook = os.environ.get("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        logger.warning("SLACK_WEBHOOK_URL not set — notification skipped")
+        return
+    payload = {"text": text}
+    if blocks:
+        payload["blocks"] = blocks
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook, json=payload, timeout=10)
+            if resp.status_code != 200:
+                logger.error(f"Slack notification failed: {resp.status_code} {resp.text}")
+    except Exception as e:
+        logger.error(f"Slack notification error: {e}")
+
+async def simulate_video_generation(generation_id: str, user_email: str):
+    """Simulate video generation process — fires webhook to n8n if configured, otherwise mocks progress"""
+    
+    # Get the generation details
+    gen = await db.generations.find_one({"generation_id": generation_id}, {"_id": 0})
+    if not gen:
+        return
+    
+    template_id = gen.get("template_id", "")
+    input_data = gen.get("input_data", {})
+    
+    # N8N webhook URLs — configure these in .env or set them here
+    n8n_webhooks = {
+        "ugc_with_product": os.environ.get("N8N_WEBHOOK_UGC_WITH_PRODUCT", ""),
+        "ugc_without_product": os.environ.get("N8N_WEBHOOK_UGC_WITHOUT_PRODUCT", "")
+    }
+    
+    webhook_url = n8n_webhooks.get(template_id, "")
+    
+    if webhook_url:
+        # Fire webhook to n8n with all form data + callback URL
+        await db.generations.update_one(
+            {"generation_id": generation_id},
+            {"$set": {"status": "processing", "progress": 10}}
+        )
+        
+        callback_url = os.environ.get("CALLBACK_BASE_URL", "")
+        if not callback_url:
+            # Fallback — will be set via .env in production
+            callback_url = f"https://thebestcut.com/api/webhook/n8n/{generation_id}"
+        else:
+            callback_url = f"{callback_url}/api/webhook/n8n/{generation_id}"
+        
+        payload = {
+            "generation_id": generation_id,
+            "template_id": template_id,
+            "callback_url": callback_url,
+            **input_data
+        }
+        
+        # Convert locally-hosted images to publicly accessible URLs
+        # Upload to Cloudinary directly so n8n pipeline can use them
+        for field in ["logo_url", "product_image_url"]:
+            url = payload.get(field, "")
+            if url and "/api/uploads/" in url:
+                filename = url.split("/api/uploads/")[-1]
+                filepath = UPLOADS_DIR / filename
+                if filepath.exists():
+                    try:
+                        with open(filepath, "rb") as f:
+                            img_bytes = f.read()
+                        
+                        # Upload using multipart form data (not data URI)
+                        import io
+                        files = {"file": (filename, io.BytesIO(img_bytes))}
+                        form_data = {
+                            "upload_preset": "shaadi",
+                            "folder": "brand-logos" if "logo" in field else "product-images"
+                        }
+                        
+                        async with httpx.AsyncClient(timeout=30.0) as cl:
+                            cloud_resp = await cl.post(
+                                "https://api.cloudinary.com/v1_1/dn7rqid7o/image/upload",
+                                files=files,
+                                data=form_data
+                            )
+                            if cloud_resp.status_code == 200:
+                                cloud_url = cloud_resp.json().get("secure_url", "")
+                                if cloud_url:
+                                    payload[field] = cloud_url
+                                    logger.info(f"Uploaded {field} to Cloudinary: {cloud_url}")
+                            else:
+                                logger.warning(f"Cloudinary upload failed for {field}: {cloud_resp.text}")
+                    except Exception as e:
+                        logger.warning(f"Failed to upload {field} to Cloudinary: {e}")
+        
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(webhook_url, json=payload)
+                logger.info(f"n8n webhook fired for {generation_id}: status {resp.status_code}")
+        except Exception as e:
+            logger.error(f"n8n webhook failed for {generation_id}: {e}")
+            # Mark as failed if webhook can't be reached
+            await db.generations.update_one(
+                {"generation_id": generation_id},
+                {"$set": {"status": "failed", "error_message": f"Pipeline unreachable: {str(e)}"}}
+            )
+        # n8n will call back to /api/webhook/n8n/{generation_id} when done
+        return
+    
+    # ---- MOCK MODE (no webhook configured) ----
+    await db.generations.update_one(
+        {"generation_id": generation_id},
+        {"$set": {"status": "processing", "progress": 10}}
+    )
+    
+    for progress in [25, 50, 75, 90]:
+        await asyncio.sleep(2)
+        await db.generations.update_one(
+            {"generation_id": generation_id},
+            {"$set": {"progress": progress}}
+        )
+    
+    mock_output_url = "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4"
+    mock_thumbnail = "https://images.unsplash.com/photo-1762535120786-76238d9eeb0d?w=400"
+    
+    await db.generations.update_one(
+        {"generation_id": generation_id},
+        {"$set": {
+            "status": "completed",
+            "progress": 100,
+            "output_url": mock_output_url,
+            "thumbnail_url": mock_thumbnail
+        }}
+    )
+    
+    await send_slack_notification(
+        text=f":white_check_mark: Video ready for *{user_email}* (generation `{generation_id}`) — {mock_output_url}"
+    )
+
+
+# ============ N8N WEBHOOK CALLBACK ============
+
+class N8NWebhookPayload(BaseModel):
+    status: str  # "complete" or "failed"
+    video_url: Optional[str] = None
+    render_id: Optional[str] = None
+    snapshot_url: Optional[str] = None
+    error_message: Optional[str] = None
+
+
+@api_router.post("/webhook/n8n/{generation_id}")
+async def n8n_webhook_callback(generation_id: str, payload: N8NWebhookPayload):
+    """Callback endpoint for n8n to report video generation results"""
+    
+    gen = await db.generations.find_one({"generation_id": generation_id}, {"_id": 0})
+    if not gen:
+        raise HTTPException(status_code=404, detail="Generation not found")
+    
+    if payload.status == "complete" and payload.video_url:
+        await db.generations.update_one(
+            {"generation_id": generation_id},
+            {"$set": {
+                "status": "completed",
+                "progress": 100,
+                "output_url": payload.video_url,
+                "thumbnail_url": payload.snapshot_url,
+                "render_id": payload.render_id
+            }}
+        )
+        
+        # Send completion notification to Slack
+        user = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
+        if user:
+            await send_slack_notification(
+                text=f":white_check_mark: Video ready for *{user['email']}* (generation `{generation_id}`) — {payload.video_url}"
+            )
+    else:
+        await db.generations.update_one(
+            {"generation_id": generation_id},
+            {"$set": {
+                "status": "failed",
+                "progress": 0,
+                "error_message": payload.error_message or "Video generation failed"
+            }}
+        )
+    
+    return {"received": True, "generation_id": generation_id}
+
+# ============ AUTH ROUTES (moved to auth_routes.py) ============
+
+# ============ TEMPLATE ROUTES ============
+
+@api_router.get("/templates")
+async def get_templates():
+    """Get all templates"""
+    return TEMPLATES
+
+@api_router.get("/templates/{template_id}")
+async def get_template(template_id: str):
+    """Get single template"""
+    for template in TEMPLATES:
+        if template["template_id"] == template_id:
+            return template
+    raise HTTPException(status_code=404, detail="Template not found")
+
+# ============ SAMPLE VIDEOS ROUTES ============
+
+@api_router.get("/samples")
+async def get_sample_videos():
+    """Get sample videos for landing page"""
+    return SAMPLE_VIDEOS
+
+# ============ GENERATION ROUTES ============
+
+@api_router.post("/generations")
+async def create_generation(
+    request: Request,
+    gen_request: GenerationCreateRequest,
+    background_tasks: BackgroundTasks
+):
+    """Create a new video generation"""
+    user = await require_auth(request)
+
+    # Validate template (resolve cost FROM the template, not a hardcoded value —
+    # different templates run for different durations and price accordingly).
+    template = None
+    for t in TEMPLATES:
+        if t["template_id"] == gen_request.template_id:
+            template = t
+            break
+
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+
+    if not template["is_live"]:
+        raise HTTPException(status_code=400, detail="Template not available yet")
+
+    cost = int(template.get("credits_cost", 1000))
+
+    # Check credits (admins bypass)
+    is_admin = user.email in ADMIN_EMAILS
+    if not is_admin and user.credits_remaining < cost:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Not enough credits. This video costs {cost} credits and you have {user.credits_remaining}."
+        )
+
+    # Create generation
+    generation_id = f"gen_{uuid.uuid4().hex[:12]}"
+    generation_doc = {
+        "generation_id": generation_id,
+        "user_id": user.user_id,
+        "template_id": gen_request.template_id,
+        "status": "queued",
+        "input_data": gen_request.input_data,
+        "output_url": None,
+        "thumbnail_url": None,
+        "progress": 0,
+        "credits_charged": cost,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    }
+    await db.generations.insert_one(generation_doc)
+
+    # Deduct credits (skip for admins)
+    if not is_admin:
+        await db.users.update_one(
+            {"user_id": user.user_id},
+            {"$inc": {"credits_remaining": -cost}}
+        )
+    
+    # Start background generation (simulated)
+    background_tasks.add_task(simulate_video_generation, generation_id, user.email)
+    
+    return {"generation_id": generation_id, "status": "queued"}
+
+@api_router.get("/generations")
+async def get_generations(request: Request):
+    """Get user's generations"""
+    user = await require_auth(request)
+    
+    generations = await db.generations.find(
+        {"user_id": user.user_id},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return generations
+
+@api_router.get("/generations/{generation_id}")
+async def get_generation(generation_id: str, request: Request):
+    """Get single generation"""
+    user = await require_auth(request)
+    
+    generation = await db.generations.find_one(
+        {"generation_id": generation_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    
+    if not generation:
+        raise HTTPException(status_code=404, detail="Generation not found")
+    
+    return generation
+
+@api_router.delete("/generations/{generation_id}")
+async def delete_generation(generation_id: str, request: Request):
+    """Delete a generation"""
+    user = await require_auth(request)
+    
+    result = await db.generations.delete_one(
+        {"generation_id": generation_id, "user_id": user.user_id}
+    )
+    
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Generation not found")
+    
+    return {"message": "Generation deleted"}
+
+@api_router.post("/generations/{generation_id}/regenerate")
+async def regenerate_video(
+    generation_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks
+):
+    """Regenerate a video with same inputs"""
+    user = await require_auth(request)
+
+    # Get original generation
+    original = await db.generations.find_one(
+        {"generation_id": generation_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+
+    if not original:
+        raise HTTPException(status_code=404, detail="Generation not found")
+
+    # Resolve cost from the original's template (per-template pricing).
+    template = next((t for t in TEMPLATES if t["template_id"] == original["template_id"]), None)
+    cost = int(template.get("credits_cost", 1000)) if template else 1000
+
+    # Check credits (admins bypass)
+    is_admin = user.email in ADMIN_EMAILS
+    if not is_admin and user.credits_remaining < cost:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Not enough credits. Regenerating this video costs {cost} credits and you have {user.credits_remaining}."
+        )
+
+    # Create new generation
+    new_generation_id = f"gen_{uuid.uuid4().hex[:12]}"
+    generation_doc = {
+        "generation_id": new_generation_id,
+        "user_id": user.user_id,
+        "template_id": original["template_id"],
+        "status": "queued",
+        "input_data": original["input_data"],
+        "output_url": None,
+        "thumbnail_url": None,
+        "progress": 0,
+        "credits_charged": cost,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    }
+    await db.generations.insert_one(generation_doc)
+
+    # Deduct credits (skip for admins)
+    if not is_admin:
+        await db.users.update_one(
+            {"user_id": user.user_id},
+            {"$inc": {"credits_remaining": -cost}}
+        )
+    
+    # Start background generation
+    background_tasks.add_task(simulate_video_generation, new_generation_id, user.email)
+    
+    return {"generation_id": new_generation_id, "status": "queued"}
+
+# ============ MEDIA LIBRARY ROUTES ============
+
+@api_router.get("/library")
+async def get_library(request: Request):
+    """Get user's media library (completed generations)"""
+    user = await require_auth(request)
+    
+    # Get completed generations that haven't expired
+    generations = await db.generations.find(
+        {
+            "user_id": user.user_id,
+            "status": "completed"
+        },
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    # Calculate days until expiry
+    for gen in generations:
+        expires_at = gen.get("expires_at")
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        
+        days_left = (expires_at - datetime.now(timezone.utc)).days
+        gen["days_until_expiry"] = max(0, days_left)
+    
+    return generations
+
+# ============ PRICING & PAYMENT ROUTES (moved to payment_routes.py) ============
+
+# ============ USER ACCOUNT ROUTES ============
+
+@api_router.get("/account")
+async def get_account(request: Request):
+    """Get user account details"""
+    user = await require_auth(request)
+    
+    # Get generation count
+    total_generations = await db.generations.count_documents({"user_id": user.user_id})
+    
+    return {
+        **user.model_dump(),
+        "total_generations": total_generations,
+        "package": PRICING_PACKAGES.get(user.tier, PRICING_PACKAGES["starter"])
+    }
+
+@api_router.put("/account")
+async def update_account(request: Request, name: str = None):
+    """Update user account"""
+    user = await require_auth(request)
+    
+    update_data = {}
+    if name:
+        update_data["name"] = name
+    
+    if update_data:
+        await db.users.update_one(
+            {"user_id": user.user_id},
+            {"$set": update_data}
+        )
+    
+    updated_user = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return updated_user
+
+@api_router.delete("/account")
+async def delete_account(request: Request):
+    """Delete user account"""
+    user = await require_auth(request)
+    
+    # Delete all user data
+    await db.generations.delete_many({"user_id": user.user_id})
+    await db.user_sessions.delete_many({"user_id": user.user_id})
+    await db.payment_transactions.delete_many({"user_id": user.user_id})
+    await db.users.delete_one({"user_id": user.user_id})
+    
+    return {"message": "Account deleted successfully"}
+
+# ============ DASHBOARD STATS ============
+
+@api_router.get("/dashboard/stats")
+async def get_dashboard_stats(request: Request):
+    """Get dashboard statistics"""
+    user = await require_auth(request)
+    
+    # Get recent generations
+    recent_generations = await db.generations.find(
+        {"user_id": user.user_id},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(5).to_list(5)
+    
+    # Get stats
+    total_generations = await db.generations.count_documents({"user_id": user.user_id})
+    completed_count = await db.generations.count_documents(
+        {"user_id": user.user_id, "status": "completed"}
+    )
+    processing_count = await db.generations.count_documents(
+        {"user_id": user.user_id, "status": {"$in": ["queued", "processing"]}}
+    )
+    
+    package = PRICING_PACKAGES.get(user.tier, PRICING_PACKAGES["starter"])
+    
+    return {
+        "recent_generations": recent_generations,
+        "total_generations": total_generations,
+        "completed_count": completed_count,
+        "processing_count": processing_count,
+        "credits_remaining": user.credits_remaining,
+        "credits_total": package["videos_per_month"],
+        "tier": user.tier,
+        "package": package
+    }
+
+# ============ FILE UPLOAD WITH QUALITY CHECK ============
+
+PRODUCT_IMAGE_SYSTEM_PROMPT = (
+    "You are an image quality checker for a professional video ad platform. "
+    "Determine if this image is a suitable PRODUCT PHOTO for use in a video ad. "
+    "ACCEPT if: The image shows a single physical product (bottle, jar, box, tube, device, clothing item, cosmetic, food item, gadget, etc.) "
+    "on a PLAIN or SIMPLE background (white, solid color, gradient, or clean studio backdrop). The product should be clearly visible, well-lit, and in focus. "
+    "Multiple angles of the SAME product are also acceptable. "
+    "REJECT if: The image contains people or faces, hands holding the product, lifestyle/in-use shots with busy backgrounds, "
+    "additional props (flowers, towels, accessories scattered around), text-heavy graphics, screenshots, memes, collages, "
+    "landscapes, illustrations/cartoons, extremely blurry or low-resolution photos, or anything that is not a clean product shot on a plain background. "
+    "Respond ONLY with JSON: {\"is_valid\": true/false, \"reason\": \"brief explanation\"}"
+)
+
+LOGO_SYSTEM_PROMPT = (
+    "You are an image quality checker for a video ad platform. "
+    "Determine if this image is a valid LOGO suitable for use as a brand logo in a video ad. "
+    "ACCEPT if: The image is a logo, brand mark, wordmark, or icon. It should have a TRANSPARENT or SOLID SINGLE-COLOR background. "
+    "Clean vector-style graphics, text-based logos, monograms, and brand symbols are all valid. "
+    "The logo should be clearly visible, not pixelated, and appropriately sized (not excessively tiny). "
+    "REJECT if: The image is a photograph (not a logo), contains a busy/complex background scene, "
+    "is a product photo, a selfie, a screenshot, a meme, or anything that is clearly NOT a logo or brand mark. "
+    "Also reject if the logo is extremely low quality, pixelated beyond recognition, or has a noisy/complex photographic background behind it. "
+    "Respond ONLY with JSON: {\"is_valid\": true/false, \"reason\": \"brief explanation\"}"
+)
+
+
+async def _run_ai_check(system_prompt: str, user_prompt: str, filepath: str) -> dict:
+    """Generic AI vision check helper."""
+    try:
+        with open(filepath, "rb") as f:
+            image_bytes = f.read()
+        image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"quality_check_{uuid.uuid4().hex[:8]}",
+            system_message=system_prompt
+        ).with_model("openai", "gpt-4o-mini")
+
+        image_content = ImageContent(image_base64=image_b64)
+        user_msg = UserMessage(text=user_prompt, file_contents=[image_content])
+        response = await chat.send_message(user_msg)
+
+        import json
+        cleaned = response.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        result = json.loads(cleaned)
+        return {"is_valid": result.get("is_valid", False), "reason": result.get("reason", "")}
+    except Exception as e:
+        logger.error(f"AI quality check error: {e}")
+        return {"is_valid": True, "reason": "Quality check unavailable, allowing upload."}
+
+
+def _build_file_url(request: Request, filename: str) -> str:
+    base_url = str(request.base_url).rstrip('/')
+    if base_url.startswith("http://") and "localhost" not in base_url:
+        base_url = base_url.replace("http://", "https://", 1)
+    return f"{base_url}/api/uploads/{filename}"
+
+
+@api_router.post("/upload")
+async def upload_file(request: Request, file: UploadFile = File(...)):
+    """Upload a product image file with AI quality check"""
+    allowed_types = ["image/jpeg", "image/jpg", "image/png", "image/webp"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Invalid file type. Allowed: JPG, PNG, WebP")
+
+    contents = await file.read()
+    if len(contents) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Maximum size is 10MB.")
+
+    ext = file.filename.split(".")[-1].lower() if "." in file.filename else "jpg"
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    filepath = UPLOADS_DIR / filename
+
+    with open(filepath, "wb") as buffer:
+        buffer.write(contents)
+
+    quality_result = await _run_ai_check(
+        PRODUCT_IMAGE_SYSTEM_PROMPT,
+        "Is this a valid product-only image on a plain background with no additional props? Respond with JSON only.",
+        str(filepath)
+    )
+
+    if not quality_result["is_valid"]:
+        filepath.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=f"Image rejected: {quality_result['reason']}")
+
+    return {"url": _build_file_url(request, filename), "filename": filename}
+
+@api_router.get("/uploads/{filename}")
+async def get_upload(filename: str):
+    """Serve uploaded file"""
+    filepath = UPLOADS_DIR / filename
+    if not filepath.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    ext = filename.split(".")[-1].lower()
+    content_types = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "svg": "image/svg+xml"}
+    from fastapi.responses import FileResponse
+    return FileResponse(filepath, media_type=content_types.get(ext, "application/octet-stream"))
+
+
+@api_router.post("/upload/logo")
+async def upload_logo(request: Request, file: UploadFile = File(...)):
+    """Upload a logo image with AI quality check — PNG or SVG only"""
+    allowed_types = ["image/png", "image/svg+xml"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Invalid file type. Logos must be PNG or SVG with a transparent background.")
+
+    contents = await file.read()
+    if len(contents) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Maximum size is 5MB.")
+
+    ext = file.filename.split(".")[-1].lower() if "." in file.filename else "png"
+    filename = f"logo_{uuid.uuid4().hex}.{ext}"
+    filepath = UPLOADS_DIR / filename
+
+    with open(filepath, "wb") as buffer:
+        buffer.write(contents)
+
+    # Skip AI check for SVGs (can't be analyzed as raster images)
+    if ext != "svg":
+        quality_result = await _run_ai_check(
+            LOGO_SYSTEM_PROMPT,
+            "Is this a valid logo with a transparent or solid background? Respond with JSON only.",
+            str(filepath)
+        )
+        if not quality_result["is_valid"]:
+            filepath.unlink(missing_ok=True)
+            raise HTTPException(status_code=422, detail=f"Logo rejected: {quality_result['reason']}")
+
+    return {"url": _build_file_url(request, filename), "filename": filename}
+
+
+import re
+
+
+def _resolve_google_drive_url(url: str) -> str:
+    """Convert Google Drive share links to direct download URLs."""
+    # File link: https://drive.google.com/file/d/FILE_ID/view?...
+    file_match = re.search(r'drive\.google\.com/file/d/([a-zA-Z0-9_-]+)', url)
+    if file_match:
+        return f"https://drive.google.com/uc?export=download&id={file_match.group(1)}"
+    # Open link: https://drive.google.com/open?id=FILE_ID
+    open_match = re.search(r'drive\.google\.com/open\?id=([a-zA-Z0-9_-]+)', url)
+    if open_match:
+        return f"https://drive.google.com/uc?export=download&id={open_match.group(1)}"
+    # Already direct: https://drive.google.com/uc?...
+    if 'drive.google.com/uc' in url:
+        return url
+    return url
+
+
+@api_router.post("/validate-url")
+async def validate_image_url(request: Request, body: ValidateUrlRequest):
+    """Download an image from URL, run AI quality check, and return hosted URL"""
+    if body.check_type not in ("product", "logo"):
+        raise HTTPException(status_code=400, detail="check_type must be 'product' or 'logo'")
+
+    # Check for Google Drive folder links (can't download a folder)
+    if "drive.google.com/drive/folders" in body.url:
+        raise HTTPException(
+            status_code=400,
+            detail="That's a Google Drive folder link. Please share the direct link to the file instead — open the folder, right-click the file, click 'Share' → 'Copy link'."
+        )
+
+    # Convert Google Drive share links to direct download URLs
+    download_url = _resolve_google_drive_url(body.url)
+
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as http_client:
+            resp = await http_client.get(download_url)
+            if resp.status_code != 200:
+                raise HTTPException(status_code=400, detail="Could not download image from URL.")
+            contents = resp.content
+    except httpx.RequestError:
+        raise HTTPException(status_code=400, detail="Could not download image from URL. Check the link and try again.")
+
+    content_type = resp.headers.get("content-type", "").split(";")[0].strip()
+
+    # Google Drive may return text/html for the download page — detect actual type from bytes
+    if content_type in ["text/html", "application/octet-stream", ""] or "google" in content_type:
+        # Detect from magic bytes
+        if contents[:8] == b'\x89PNG\r\n\x1a\n':
+            content_type = "image/png"
+        elif contents[:2] in [b'\xff\xd8']:
+            content_type = "image/jpeg"
+        elif contents[:4] == b'RIFF' and contents[8:12] == b'WEBP':
+            content_type = "image/webp"
+        elif b'<svg' in contents[:500]:
+            content_type = "image/svg+xml"
+        else:
+            raise HTTPException(status_code=400, detail="Could not detect image type. Make sure the link points directly to a PNG, JPG, WebP or SVG file.")
+
+    if body.check_type == "product":
+        if content_type not in ["image/jpeg", "image/png", "image/webp"]:
+            raise HTTPException(status_code=400, detail="URL must point to a JPG, PNG, or WebP image.")
+    else:
+        if content_type not in ["image/png", "image/svg+xml"]:
+            raise HTTPException(status_code=400, detail="Logo URL must point to a PNG or SVG image.")
+
+    if len(contents) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image too large. Maximum 10MB.")
+
+    ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg"}
+    ext = ext_map.get(content_type, "jpg")
+    prefix = "logo_" if body.check_type == "logo" else ""
+    filename = f"{prefix}{uuid.uuid4().hex}.{ext}"
+    filepath = UPLOADS_DIR / filename
+
+    with open(filepath, "wb") as buffer:
+        buffer.write(contents)
+
+    if ext == "svg":
+        quality_result = {"is_valid": True, "reason": "SVG accepted."}
+    elif body.check_type == "product":
+        quality_result = await _run_ai_check(
+            PRODUCT_IMAGE_SYSTEM_PROMPT,
+            "Is this a valid product-only image on a plain background with no additional props? Respond with JSON only.",
+            str(filepath)
+        )
+    else:
+        quality_result = await _run_ai_check(
+            LOGO_SYSTEM_PROMPT,
+            "Is this a valid logo with a transparent or solid background? Respond with JSON only.",
+            str(filepath)
+        )
+
+    if not quality_result["is_valid"]:
+        filepath.unlink(missing_ok=True)
+        label = "Image" if body.check_type == "product" else "Logo"
+        raise HTTPException(status_code=422, detail=f"{label} rejected: {quality_result['reason']}")
+
+    return {"url": _build_file_url(request, filename), "filename": filename}
+
+# ============ HEALTH CHECK ============
+
+@api_router.get("/")
+async def root():
+    return {"message": "TheBestCut API v1.0", "status": "healthy"}
+
+@api_router.get("/health")
+async def health():
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+
+# ============ SLACK NOTIFICATIONS ============
+
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "")
+
+@api_router.post("/notify")
+async def send_notification(request: Request):
+    """Send notification to Slack for contact forms, support requests, admin messages"""
+    body = await request.json()
+    email = body.get("email", "unknown")
+    message = body.get("message", "")
+    msg_type = body.get("type", "contact")
+    name = body.get("name", "")
+    subject = body.get("subject", "")
+    ts = datetime.now(timezone.utc).isoformat()
+
+    # Build Slack message
+    type_emoji = {"contact": "envelope", "support": "sos", "admin": "shield", "api_request": "key", "agency_request": "office"}.get(msg_type, "bell")
+    slack_payload = {
+        "text": f":{type_emoji}: *New {msg_type.replace('_', ' ').title()} Message*",
+        "blocks": [
+            {"type": "header", "text": {"type": "plain_text", "text": f"New {msg_type.replace('_', ' ').title()} Message"}},
+            {"type": "section", "fields": [
+                {"type": "mrkdwn", "text": f"*From:*\n{name or 'N/A'} ({email})"},
+                {"type": "mrkdwn", "text": f"*Type:*\n{msg_type}"},
+            ]},
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Subject:*\n{subject or 'N/A'}"}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Message:*\n{message[:1500]}"}},
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": f"Timestamp: {ts}"}]},
+        ]
+    }
+
+    if SLACK_WEBHOOK_URL:
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(SLACK_WEBHOOK_URL, json=slack_payload, timeout=10)
+                if resp.status_code != 200:
+                    logging.error(f"Slack webhook failed: {resp.status_code} {resp.text}")
+        except Exception as e:
+            logging.error(f"Slack notification error: {e}")
+
+    # Also store in DB
+    await db.notifications.insert_one({
+        "notification_id": uuid.uuid4().hex[:12],
+        "email": email, "name": name, "subject": subject,
+        "message": message, "type": msg_type,
+        "timestamp": ts,
+    })
+
+    return {"sent": True}
+
+
+# ============ ADMIN — DAILY SLACK DIGEST ============
+
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")  # optional; if set, required as ?token=
+
+def _ist_window_for_yesterday():
+    """Return (start_iso, end_iso) for IST 'yesterday' (00:00 → 24:00)."""
+    ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    start_ist = (ist_now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    end_ist   = start_ist + timedelta(days=1)
+    # Convert back to UTC ISO for Mongo string comparison (we store ISO UTC)
+    start_utc = start_ist - timedelta(hours=5, minutes=30)
+    end_utc   = end_ist   - timedelta(hours=5, minutes=30)
+    return start_utc.replace(tzinfo=timezone.utc).isoformat(), end_utc.replace(tzinfo=timezone.utc).isoformat()
+
+
+async def _daily_summary_payload():
+    start_iso, end_iso = _ist_window_for_yesterday()
+    rng = {"$gte": start_iso, "$lt": end_iso}
+
+    scripts   = await db.generated_scripts.count_documents({"created_at": rng})
+    chars     = await db.generated_characters.count_documents({"created_at": rng})
+    storyb    = await db.generated_storyboards.count_documents({"created_at": rng})
+    moodb     = await db.generated_moodboards.count_documents({"created_at": rng}) if "generated_moodboards" in await db.list_collection_names() else 0
+    new_users = await db.users.count_documents({"created_at": rng})
+    gens      = await db.generations.count_documents({"created_at": rng}) if "generations" in await db.list_collection_names() else 0
+    gens_done = await db.generations.count_documents({"created_at": rng, "status": "completed"}) if gens else 0
+    gens_fail = await db.generations.count_documents({"created_at": rng, "status": "failed"}) if gens else 0
+
+    # Revenue (paid Razorpay transactions)
+    revenue = 0
+    try:
+        async for t in db.payment_transactions.find({"paid_at": rng, "payment_status": "paid"}, {"_id": 0, "amount": 1}):
+            revenue += int(t.get("amount") or 0)
+    except Exception:
+        pass
+
+    paying = await db.payment_transactions.count_documents({"paid_at": rng, "payment_status": "paid"})
+
+    label = (datetime.fromisoformat(start_iso.replace("Z", "+00:00")) + timedelta(hours=5, minutes=30)).strftime("%a %d %b %Y")
+    return {
+        "label": label,
+        "metrics": {
+            "scripts": scripts, "characters": chars, "storyboards": storyb, "moodboards": moodb,
+            "video_renders_total": gens, "video_renders_done": gens_done, "video_renders_failed": gens_fail,
+            "new_users": new_users, "paid_orders": paying, "revenue_inr": revenue,
+        }
+    }
+
+
+def _digest_to_slack_blocks(d):
+    m = d["metrics"]
+    return [
+        {"type": "header", "text": {"type": "plain_text", "text": f"TheBestCut — Daily Digest · {d['label']}"}},
+        {"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*Scripts*\n{m['scripts']}"},
+            {"type": "mrkdwn", "text": f"*Characters*\n{m['characters']}"},
+            {"type": "mrkdwn", "text": f"*Storyboards*\n{m['storyboards']}"},
+            {"type": "mrkdwn", "text": f"*Moodboards*\n{m['moodboards']}"},
+        ]},
+        {"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*Video renders*\n{m['video_renders_done']} ✓ / {m['video_renders_failed']} ✗ ({m['video_renders_total']} total)"},
+            {"type": "mrkdwn", "text": f"*New users*\n{m['new_users']}"},
+            {"type": "mrkdwn", "text": f"*Paid orders*\n{m['paid_orders']}"},
+            {"type": "mrkdwn", "text": f"*Revenue*\n₹{m['revenue_inr']:,}"},
+        ]},
+        {"type": "context", "elements": [{"type": "mrkdwn", "text": "Window: yesterday 00:00–24:00 IST"}]},
+    ]
+
+
+@api_router.post("/admin/slack-summary")
+async def post_slack_summary(request: Request):
+    """Compute yesterday's metrics and post to Slack. Optionally protected by ?token=ADMIN_TOKEN."""
+    if ADMIN_TOKEN:
+        token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
+        if token != ADMIN_TOKEN:
+            raise HTTPException(status_code=401, detail="Bad admin token")
+
+    digest = await _daily_summary_payload()
+    blocks = _digest_to_slack_blocks(digest)
+    text = f"TheBestCut Daily Digest · {digest['label']}"
+    await send_slack_notification(text=text, blocks=blocks)
+    return {"posted": True, "digest": digest}
+
+
+@api_router.get("/admin/slack-summary/preview")
+async def preview_slack_summary(request: Request):
+    """Returns the digest JSON without posting to Slack — handy to verify."""
+    if ADMIN_TOKEN:
+        token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
+        if token != ADMIN_TOKEN:
+            raise HTTPException(status_code=401, detail="Bad admin token")
+    return await _daily_summary_payload()
+
+
+# Background task: fire daily digest at 09:00 IST (= 03:30 UTC)
+_digest_task = None
+
+async def _digest_scheduler():
+    while True:
+        try:
+            now_utc = datetime.now(timezone.utc)
+            target_utc = now_utc.replace(hour=3, minute=30, second=0, microsecond=0)
+            if target_utc <= now_utc:
+                target_utc += timedelta(days=1)
+            sleep_s = (target_utc - now_utc).total_seconds()
+            await asyncio.sleep(sleep_s)
+            try:
+                digest = await _daily_summary_payload()
+                await send_slack_notification(
+                    text=f"TheBestCut Daily Digest · {digest['label']}",
+                    blocks=_digest_to_slack_blocks(digest),
+                )
+                logger.info("Daily Slack digest posted")
+            except Exception as e:
+                logger.error(f"Daily digest failed: {e}")
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.error(f"Digest scheduler error: {e}")
+            await asyncio.sleep(60)
+
+
+@app.on_event("startup")
+async def _start_digest_scheduler():
+    global _digest_task
+    if os.environ.get("DAILY_DIGEST_ENABLED", "1") == "1":
+        _digest_task = asyncio.create_task(_digest_scheduler())
+        logger.info("Daily digest scheduler started (09:00 IST)")
+
+
+# Include the router in the main app
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origin_regex=".*",   # credentials + wildcard origins require regex (see CORS spec)
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],      # ensure CORS headers present on 401/403/500 responses too
+)
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()

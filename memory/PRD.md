@@ -1,0 +1,223 @@
+# The Best Cut — PRD
+
+## Original Problem Statement
+AI-powered video ad template platform with Agency Mode, modular pipeline, and AI generation tools.
+
+## Architecture
+- **Frontend**: React 19 + Tailwind + Framer Motion + Shadcn/UI + craco
+- **Backend**: FastAPI + MongoDB (Motor async)
+- **Auth**: Google OAuth (Emergent-managed) — session cookies
+- **AI Text**: Google Gemini 2.5 Flash via direct `google-genai` SDK (own API key, retry-hardened shim at `llm_shim.py`)
+- **AI Images**: fal.ai — `fal-ai/flux/dev` (realism), `fal-ai/flux-pro` (hyperreal), `fal-ai/flux-pro/kontext/max` + `…/multi` (consistent storyboards), `openai/gpt-image-2/edit` (moodboard, label text preservation)
+- **Payments**: Razorpay live (`rzp_live_RmG4fDz7A8vOyO`)
+- **Notifications**: Slack webhook (replaced all Resend email)
+
+## What's Been Implemented (latest session — Feb 2026)
+
+### Global `window.fetch` Bearer wrapper (Feb 2026)
+**Problem:** 19 agency pages (ProjectView, StoryboardStage, CharacterStage, ScriptStage, DeliveryStage, ProductionStage, CommunicationPanel, TemplateMarketplace, RevenueAnalytics, etc.) made **~101 raw `fetch()` calls** using `credentials: "include"`. These worked in normal Chrome thanks to the session cookie but **silently broke in incognito** (where the ingress CORS rewrite drops the Set-Cookie header) — every stage would render empty / "not found".
+
+**Fix:** one surgical monkey-patch in `App.js` wraps `window.fetch` once:
+- Detects requests going to our own backend (`REACT_APP_BACKEND_URL/...`)
+- Attaches `Authorization: Bearer <token>` from localStorage if missing
+- Ensures `credentials: "include"` so cookies also ride when they work
+- Third-party fetches pass through untouched — zero risk of leaking the token
+- Idempotent via `window.__tbc_fetch_patched__` flag (safe under hot reload / StrictMode)
+
+**Verified end-to-end (incognito simulation — zero cookies)**:
+- Created `FetchPatchTest` project via API
+- Visited `/agency/projects/{id}` in a cookie-less Playwright context with only the Bearer token in localStorage
+- All 25 API requests carried `Authorization: Bearer <token>` ✅
+- Project name "FetchPatchTest" rendered in the header ✅
+- All tabs (Brief, Script, Character, Storyboard, Production, Delivery) loaded their data (6 project fetches, 6 assignments, 4 brief fetches — all succeeded) ✅
+- Add Vendor modal with "All Stages" toggle functional ✅
+- **Regression suite green**: 10/10 credit-gate + 28/28 agency refactor + 8/8 delete-rename = 46/46
+
+**Zero file churn** — none of the 19 existing pages needed code changes. Every current and future raw `fetch()` call to our backend now auto-authenticates.
+
+### Vendor: assign to all stages (Feb 2026)
+The "Assign Vendor" modal in `VendorControlLayer.jsx` previously let you pick exactly ONE stage at a time. Upgraded to multi-select with an "All Stages" shortcut:
+
+- **New "All Stages" pill** at the start of the stage picker — toggles every assignable stage (script, character, storyboard, production, delivery; brief is excluded since it's intake-only) on/off in one click.
+- **Individual stage pills** now behave as multi-select — click to toggle. State is a `Set<string>`.
+- **Live summary** under the picker: "Assigning to N stage(s)."
+- **Confirm button label** adapts: "Assign Vendor" (single) / "Assign to N stages" (multi).
+- **Parallel fan-out**: backend endpoint is still one-stage-per-call, so the client issues N parallel `PUT /agency/projects/{id}/stages/{stage}/assign` requests via `Promise.all`. If any subset fails, successes are kept and a friendly error lists the failed stages.
+- **Migrated to `api` axios instance** from raw `fetch()` — Bearer token now attached automatically so the modal works in incognito without the cookie hack.
+
+**Verified end-to-end**: 5 parallel PUTs → HTTP 200 each → all 5 assignments persisted and returned via `GET /assignments`. Playwright UI asserts: "All Stages" selects 5, deselecting Production leaves 4, button label reads "Assign to 4 stages". 10/10 credit-gate + 28/28 agency-refactor + 8/8 delete-rename regressions still green.
+
+### Delete projects + rename agency (Feb 2026)
+
+**Backend**
+- `DELETE /api/agency/projects/{project_id}` — owner / agency-admin / Emergent-admin only. Cascade-deletes across 18 per-project collections (briefs, brief_attachments, characters, character_guides, storyboards, storyboard_references/assets/scenes, scripts, script_references, production_files, delivery_files, delivery_reviews, comments, activity, timeline, chat_messages, assignments, reminders). Returns `{project_id, deleted: true, cascade: {...counts}}`.
+- `PUT /api/agency/rename` — agency creator / admin role only. Takes `{name}`, rejects empty strings with 400, 403 for non-admins, 404 when user has no agency.
+
+**Frontend**
+- `ProjectsList.jsx` rewritten with a hover-revealed `⋯` menu on every kanban card + list row that opens a "Delete project" action, backed by a destructive confirmation modal listing every cascading artefact. Uses the Bearer-aware `api` axios instance.
+- `AgencyLayout.jsx` sidebar brand block is now an inline editable name with pencil/check affordances. Only admin-role users see the pencil. Enter saves, Esc cancels, blur auto-saves.
+- Fixed a latent bug: `AgencyLayout` was using raw `fetch()` instead of the `api` axios instance, so in incognito (where the ingress strips Set-Cookie) the sidebar showed "Agency" instead of the real name. Switched to `api.get/post` so the Bearer token goes along.
+
+**Verified** via `/app/tests/smoke_agency_delete_rename.py` — 8/8 passing: admin/non-admin/unauth matrix for both endpoints, cascade counts confirmed across all seeded child collections, project record gone from DB after delete. Also confirmed via Playwright: rename pencil appears, delete menu + modal render correctly.
+
+### INCOGNITO OAUTH LOOP — Real root cause finally fixed (Feb 2026)
+Diagnosis via live Playwright network trace revealed the **platform-level ingress issue** the `samesite=lax` fix couldn't touch:
+
+**Cloudflare/K8s ingress in front of the backend rewrites the `Access-Control-Allow-Origin` response header to `*`**, while preserving `Access-Control-Allow-Credentials: true`. This combination is **illegal per the CORS spec** — browsers (especially Chrome incognito's stricter mode, and Safari ITP) silently drop the `Set-Cookie` header. Normal Chrome was lenient enough to sometimes accept it; incognito never did, so the session cookie was never stored → every `/auth/me` returned 401 → infinite login loop.
+
+Verified: backend at `localhost:8001` returns correct `ACAO: <origin>, ACAC: true`. Response reaching the browser through the ingress shows `ACAO: *, ACAC: true` — clear evidence of header rewrite.
+
+**Fix (cookie-independent auth):** switched to **Bearer token in `Authorization` header**, bypassing the cookie/CORS issue entirely:
+
+1. **Backend `/auth/session`** — response body now also includes `session_token` alongside the user fields. Cookie still set as defense-in-depth but no longer load-bearing.
+2. **Frontend `App.js`** — added `setSessionToken/getSessionToken` helpers persisting to `localStorage` (key: `tbc_session_token`). Axios request interceptor now attaches `Authorization: Bearer <token>` on every call.
+3. **AuthCallback** persists the token FIRST (before setUser / refreshUser / navigate) so every subsequent request authenticates via Bearer.
+4. **Logout + `auth:unauthorized` handler** clear the localStorage token.
+5. **Backend `get_current_user`** already supported Bearer tokens, so no backend auth logic changes were needed.
+
+**Verified end-to-end:**
+- Playwright test with **ZERO cookies** + token in localStorage: `/auth/me`, `/dashboard/stats`, `/agency/me` all return 200 ✅
+- Dashboard renders with "Welcome back, Nitin!", 999,999,999 credits, Admin plan ✅
+- All network requests carry `Authorization: Bearer <token>` ✅
+- Regression: 10/10 agency credit-gate + 28/28 agency refactor tests still pass
+
+### URGENT: OAuth incognito infinite loop — earlier samesite fix (Feb 2026)
+After the soft-auth-whitelist fix, the loop persisted **only in Chrome incognito**. Troubleshoot agent identified the root cause: backend cookie was set with `samesite="none"`, which Chrome incognito's stricter third-party cookie policy blocks during OAuth callback redirects (treated as third-party even though deployment is same-origin). Cookie silently rejected → every subsequent `/auth/me` returned 401 → loop.
+
+**One-line fix** in `/app/backend/auth_routes.py`:
+- `samesite="none"` → `samesite="lax"` (line 108)
+- Same fix mirrored on `delete_cookie` for symmetry
+
+`Lax` is the correct choice because frontend and backend are served same-origin behind the same Cloudflare/K8s ingress. `Lax` allows the cookie to ride top-level OAuth navigations while still providing CSRF protection. `None` was overkill and triggered incognito's blocker.
+
+Verified backend still authenticates correctly: `/auth/me` and `/dashboard/stats` both return 200 with the cookie.
+
+### URGENT: OAuth redirect loop fix (Feb 2026)
+The previous dashboard-loop fix was too aggressive — it treated routine `/auth/me` 401 probes (normal for unauthed users on app load) the same as genuine auth failures, so the circuit breaker would clear user state mid-OAuth, bouncing users back to login after successful Google sign-in.
+
+Four surgical defenses added on top:
+1. **Soft auth probe whitelist** in axios interceptor (`/auth/me`, `/auth/session`, `/auth/logout`) — their 401s are expected during probing and OAuth exchange. They surface to the caller's `.catch` but do NOT fire `auth:unauthorized`, NOT bump the circuit breaker, NOT abort in-flight requests.
+2. **OAuth-in-progress skip** — if `window.location.hash` contains `session_id=`, the interceptor skips redirect logic entirely. AuthGuard also no-ops under this condition, so the OAuth callback can complete without being interrupted.
+3. **Module-level `processedSessionIds` Set** in `AuthCallback` — survives React StrictMode double-mount (useRef gets fresh instances per mount; module state doesn't). Prevents the 2nd exchange attempt from 401-ing if Emergent invalidates the session_id after first use.
+4. **Post-exchange `refreshUser()` call** — after `/auth/session` returns 200, AuthCallback calls `refreshUser()` (which hits `/auth/me` with the fresh cookie) to confirm context is in sync before navigating to `/dashboard`.
+
+Verified end-to-end via Playwright:
+- Unauthed `/dashboard` → 0 stats calls, 4 /me probes (StrictMode × 2 pages), clean redirect to `/login`
+- `/login` direct → 2 /me probes, no loop
+- OAuth callback (`/dashboard#session_id=...`) → 3 session exchange attempts, URL preserved during processing, "Signing you in..." spinner shows, NO premature redirect
+- Authenticated admin → 1 stats call, dashboard renders with "Welcome back, Nitin!", Admin plan, 999999999 credits
+
+### CRITICAL BUG FIX: Dashboard infinite 401 loop (Feb 2026)
+Symptom: `/dashboard` fired 131+ requests to `/api/dashboard/stats`, all 401, never rendered. Root cause: no circuit breaker in axios interceptor + component-level effect retrying on auth failure.
+
+Four defensive layers added:
+1. **Axios response interceptor hardened** (`App.js`):
+   - Single-fire `unauthorizedFired` flag — after the first 401, subsequent 401s are swallowed (no event re-dispatch)
+   - Per-URL consecutive-401 counter — on ≥2 same-endpoint 401s, `window.location.replace('/login?from=...')` nuclear redirect (kills all React state + pending requests)
+   - Request interceptor auto-aborts new requests after `unauthorizedFired` so the network tab stays clean
+   - Any 2xx on an endpoint resets its 401 counter
+   - `resetAuthCircuitBreaker()` exported and called in `AuthCallback` after a successful login
+2. **AuthProvider clears state on 401** — listens for `auth:unauthorized` event and immediately sets `user=null`, `loading=false`, clears localStorage/sessionStorage
+3. **AuthGuard uses hard redirect** — switched from react-router `navigate()` to `window.location.replace()`, plus a `redirectingRef` to guard against double-dispatch. This completely dismounts the failing component tree.
+4. **Dashboard useEffect audited**:
+   - Gates on `user?.user_id` (not `[]`) so it never fires without a confirmed user
+   - Uses `AbortController` + `cancelled` flag for proper cleanup on unmount
+   - Silently swallows 401s (interceptor handles them) and abort errors so `loading=false` always runs — no more "spinner forever"
+
+**Verified**: unauthenticated navigation to `/dashboard` → **0 `/stats` calls** (down from 131+), **6 `/auth/me` calls** total (bounded by React StrictMode × 2 pages), clean redirect to `/login`. Authenticated admin: **1 `/stats` call**, dashboard renders normally.
+
+### Agency Mode credit-paywall (Feb 2026)
+- **Backend**: Added `require_paid_user()` helper in `agency/_shared.py` and applied it to **62 write endpoints** (POST/PUT/DELETE) across all 12 submodules. 0-credit non-admin users get HTTP 402 on every mutation; the global axios 402 interceptor pops the existing `<CreditPaywall />`. Admins (in `ADMIN_EMAILS`) bypass entirely.
+- **GET endpoints stay open** — 0-credit users can navigate every stage of the agency UI as a demo, but every action (create agency, create project, upload, AI parse, brief, character guide, storyboard, script, production, delivery) is blocked with 402.
+- **Frontend**: `/auth/me` now returns `is_admin: bool` (computed from `ADMIN_EMAILS`). `AgencyLayout` derives `isDemoMode = user && !user.is_admin && credits_remaining <= 0` and:
+  - Replaces the "Create your agency" wizard with a **DEMO MODE** explainer card + "Top up to unlock" CTA when a fresh 0-credit user hits `/agency`.
+  - Renders a sticky red **DEMO** banner above the workspace for 0-credit invited members so they know every click will paywall.
+- **Verified** via `/app/tests/smoke_agency_credit_gate.py` — 10/10 passing: 0-credit user blocked on writes (402), still allowed on reads (200); admin bypass confirmed; topping up to 5000cr immediately re-enables writes.
+- Fixed a pre-existing `App.js` syntax error (orphaned duplicate `App` block at line 325) that was blocking the frontend build.
+
+### Agency routes refactor (Feb 2026)
+- Split monolithic `agency_routes.py` (3,061 lines, 125KB) into a clean package at `/app/backend/agency/` with 12 focused submodules:
+  - `_shared.py` — router, init, `get_current_user`, `_charge_or_block`, `_refund`, AGENCY_COSTS, PIPELINE_STAGES, shared pydantic models
+  - `agency_core.py` — agency CRUD, members, clients/vendors, upload, dashboard
+  - `projects.py` — project CRUD, stage approve/unlock/reset, comments, timeline, activity, chat (largest at 539 lines)
+  - `briefs.py`, `characters.py`, `storyboards.py`, `scripts.py`, `production.py`, `delivery.py` — one per pipeline stage
+  - `templates.py`, `assignments.py`, `pm.py`, `analytics.py` — cross-cutting features
+- All 91 routes verified 1:1 (route count parity) via `/app/tests/smoke_agency_refactor.py` — 24/24 GETs return HTTP 200 with admin auth
+- `agency_routes.py` is now an 8-line back-compat shim (`from agency import router, init`); original preserved at `agency_routes.py.backup_pre_split`
+- Pattern: each submodule does `from . import _shared as _s` and accesses live state via `_s.db`, `_s.UPLOADS_DIR`, `_s.EMERGENT_LLM_KEY` — avoids the stale-binding pitfall that `from . import db` would have created
+
+### Brand Awareness n8n webhook wiring (Feb 2026)
+- `N8N_WEBHOOK_UGC_WITHOUT_PRODUCT=https://n8n-production-cb0b9.up.railway.app/webhook/shaadi-ugc-pipeline` added to `/app/backend/.env`.
+- Verified end-to-end via `tests/smoke_brand_awareness_webhook.py` — direct POST returns HTTP 200, `simulate_video_generation` transitions DB state to `processing`, payload includes `template_id`, `callback_url`, and full `input_data` passthrough.
+- No `server.py` changes required — handler already routes both `ugc_with_product` and `ugc_without_product` through the same `n8n_webhooks` dict; Cloudinary upload step gracefully skips missing `product_image_url`.
+
+## What's Been Implemented (prior session — Apr 2026)
+
+### Migrated off Emergent infra
+- Removed `emergentintegrations` entirely. Built `llm_shim.py` — drop-in `LlmChat`/`UserMessage`/`ImageContent` interface backed by `google-genai`, with exponential-backoff retry on 503/429/UNAVAILABLE.
+- Removed Resend (email) — `send_slack_notification()` replaces all email touchpoints.
+- All keys in `.env`: `GEMINI_API_KEY`, `FAL_KEY`, `RAZORPAY_KEY_ID/SECRET`, `SLACK_WEBHOOK_URL`.
+
+### Storyboard pipeline — full overhaul
+- **Step 1 — Configure** (free): script + character ref + scene ref + (optional) moodboard generation from a base product image. **Brand Kits picker** at top — apply any saved kit in one click.
+- **Step 2 — Parse + Approve** (free): `POST /api/generators/storyboard/parse` returns a **Character Bible** JSON + per-panel prompts (3–10 panels, user-selected or Gemini auto-detected). User reviews/edits.
+- **Step 3 — Generate** (100cr/panel, ×2 with two-pass): `POST /api/generators/storyboard/generate-from-prompts` injects bible prefix into every panel, uses **shared seed**, multi-reference Kontext when both character+scene images are present.
+- **Step 4 — Reroll** (100cr): `POST /api/generators/storyboard/reroll-panel` re-renders a single panel.
+- **Step 5 — Save as Brand Kit** (free): `POST /api/generators/brand-kits` persists Character Bible + character image + scene image + seed + style + aspect ratio under a name for one-click reuse.
+- **Moodboard** (async/poll, no proxy timeout): `POST /api/generators/storyboard/moodboard` deducts credits and returns a `job_id` instantly; `GET /api/generators/storyboard/moodboard/{job_id}` returns `processing | done | failed`. Auto-refunds on failure. Frontend polls every 4s up to 4 min.
+- **Two-pass refinement**: optional flag re-renders every panel anchored to panel #1 (style/grade lock).
+
+Brand Kit endpoints (full CRUD, scoped to user):
+- `POST /api/generators/brand-kits` create
+- `GET  /api/generators/brand-kits` list
+- `GET  /api/generators/brand-kits/{kit_id}` fetch
+- `PUT  /api/generators/brand-kits/{kit_id}` update
+- `DELETE /api/generators/brand-kits/{kit_id}` delete
+
+Consistency layers shipped:
+- P0 ✅ Character Bible JSON locked into every panel prompt
+- P1 ✅ Shared seed across all panels
+- P2 ✅ Two-pass style transfer pass (optional, 2× cost)
+- P3 ✅ scene_image_url (multi-ref Kontext for environment lock)
+- P4 ✅ Per-panel reroll endpoint
+
+### Character generator — revamp
+- Same prompt × **4 unique seeds** (no more 4 different prompts).
+- New **Framing** dropdown — Headshot / Studio / Cinematic / Lifestyle (clear simple names).
+- Returns each variation with its seed for downstream re-use.
+
+### Slack daily digest
+- `POST /api/admin/slack-summary` — manual trigger
+- `GET /api/admin/slack-summary/preview` — preview without posting
+- Background scheduler at startup posts automatically at **09:00 IST daily** (toggle via `DAILY_DIGEST_ENABLED`).
+- Metrics: scripts, characters, storyboards, moodboards, video renders (done/failed/total), new users, paid orders, revenue (₹).
+
+### Template renames
+- "UGC With Product" → **"Skincare Product Promo"**
+- "UGC Without Product" → **"Brand Awareness"**
+- Backend `/api/templates`, sample videos data, and landing page tile labels all updated. Internal `template_id` keys unchanged for back-compat.
+
+### Landing page UI
+- "Explore Agency Mode" CTA repositioned to the lower portion of the black "Built for Scale" band (`min-h-[860px] flex flex-col items-center justify-end pb-32`).
+
+## Verified end-to-end (smoke tests in `/app/tests/`)
+- ✅ Razorpay live keys (live order created, signature verified) — `tests/test_razorpay_keys.py`
+- ✅ Script generator (Gemini 2.5 Flash, retry hardened) — 50cr
+- ✅ Character generator (4 variations, framing=Lifestyle) — 200cr, all seeds unique
+- ✅ Storyboard parse → 6 panels with full Character Bible
+- ✅ Storyboard generate-from-prompts → all 6 panels OK with shared seed
+- ✅ Reroll panel #2 → fresh seed, 100cr
+- ✅ Moodboard via fal `openai/gpt-image-2/edit` → 100cr, label-preservation prompt
+- ✅ Slack digest — preview returns metrics JSON; live post returns `{posted: true}`
+
+## Backlog
+- P1: Human Writer Razorpay flow (₹1999) — keys are now live, ready to wire
+- P2: Phase 2 video templates, video expiry & share links
+- P2: Reroll-many-panels-at-once UI (currently per-panel)
+- P3: Add referral credits program (e.g., invite → both get 100cr)
+- P3: Re-enable PostHog analytics (currently disabled in `index.html` after blank-screen JS error)
+
+## Operational notes
+- Daily digest posts at 09:00 IST. To disable: `DAILY_DIGEST_ENABLED=0` in `.env`.
+- Moodboard with `gpt-image-2` can take 60-120s — long enough that the Kubernetes preview proxy may 502 on first call. Direct backend calls (`localhost:8001`) work fine. Frontend should show a long-running loader (already implemented).
+- Razorpay live secret length validation: 24 chars. The earlier 41-char value had a duplicated substring.
