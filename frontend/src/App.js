@@ -271,9 +271,13 @@ function AuthProvider({ children }) {
 
   const login = (from) => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    // First-party Google OAuth via our own backend (`/api/auth/google/login`).
+    // The backend builds the Google authorize URL with the matching redirect_uri
+    // registered in Google Cloud Console and bounces the user to accounts.google.com
+    // directly — no Emergent server in the flow, no Emergent branding on the
+    // consent screen.
     const target = (from && from.startsWith("/")) ? from : "/dashboard";
-    const redirectUrl = window.location.origin + target;
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+    window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}`;
   };
 
   const logout = async () => {
