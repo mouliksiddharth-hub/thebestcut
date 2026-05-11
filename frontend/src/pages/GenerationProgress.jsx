@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Video, Clock, CheckCircle } from "lucide-react";
+import { ArrowLeft, Video } from "lucide-react";
 import { api } from "../App";
 
 export default function GenerationProgress() {
@@ -54,17 +54,6 @@ export default function GenerationProgress() {
     }
   };
 
-  const getProgressSteps = () => {
-    const progress = generation?.progress || 0;
-    return [
-      { label: "Analyzing inputs", complete: progress >= 10 },
-      { label: "Generating scenes", complete: progress >= 25 },
-      { label: "Adding effects", complete: progress >= 50 },
-      { label: "Rendering video", complete: progress >= 75 },
-      { label: "Finalizing", complete: progress >= 90 }
-    ];
-  };
-
   return (
     <div className="min-h-screen bg-white">
       {/* Header */}
@@ -99,43 +88,6 @@ export default function GenerationProgress() {
           <p className="text-[#141414b2]">
             You can wait here or come back later. We'll notify you when it's ready.
           </p>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="card p-6 mb-8">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-[#141414b2]">Progress</span>
-            <span className="font-bold text-[#E63946]">{generation?.progress || 0}%</span>
-          </div>
-          <div className="progress-bar">
-            <div 
-              className="progress-fill" 
-              style={{ width: `${generation?.progress || 0}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Progress Steps */}
-        <div className="card p-6">
-          <div className="space-y-4">
-            {getProgressSteps().map((step, idx) => (
-              <div 
-                key={idx}
-                className={`flex items-center gap-4 ${step.complete ? 'text-white' : 'text-[#141414b2]'}`}
-              >
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                  step.complete ? 'bg-[#E63946]' : 'bg-[#eae9e5]'
-                }`}>
-                  {step.complete ? (
-                    <CheckCircle className="w-5 h-5 text-white" />
-                  ) : (
-                    <Clock className="w-4 h-4" />
-                  )}
-                </div>
-                <span className="font-medium">{step.label}</span>
-              </div>
-            ))}
-          </div>
         </div>
 
         {/* Failed State */}
