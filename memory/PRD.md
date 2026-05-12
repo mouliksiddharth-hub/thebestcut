@@ -14,6 +14,31 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Agency Delivery stage polish (Feb 2026)
+The Delivery stage had three obvious UX gaps that all looked functional but were mocked or broken:
+1. **Final Vendor dropdown** — selection wasn't persisted anywhere; reloading the page reset it.
+2. **Export Package** button — pure visual mock (2-second `setTimeout`, no actual export).
+3. **No client-approve button** on the delivery row, despite the underlying `stages/delivery/approve` endpoint existing.
+Plus a contrast bug: feedback text and review comments rendered in `text-[#ccc]` (very light gray) on white cards — effectively invisible.
+
+**Backend**
+- `PUT /api/agency/projects/{id}/delivery/final-vendor` — stores the chosen vendor email on the project doc (`delivery_final_vendor`). Idempotent, accepts empty string to clear.
+- `GET /api/agency/projects/{id}/delivery/export` — returns a comprehensive JSON **delivery manifest** with schema `thebestcut.delivery.manifest.v1`. Pulls together project meta, brief, script, every character (id + image_url + seed), every storyboard (panels + seed + style), every storyboard scene, production files (urls + feedback), delivery files (urls + feedback), and timestamp reviews — plus aggregate counts. Single artefact a client can archive as the "this is everything we shipped" record.
+
+**Frontend (`DeliveryStage.jsx`)**
+- Final Vendor `<select>` is now wired: change handler saves to backend, syncs back from `project.delivery_final_vendor` on mount/update, shows a "Saved" affordance + a "Shipping vendor's cut" caption.
+- Export Package button calls the new endpoint, builds a JSON blob client-side, and triggers a `<a download>` of `{ProjectName}_delivery_manifest.json` (filename sanitised).
+- New **"Awaiting final approval / Approve delivery"** row sits under the 3-column toolbar — green button calls existing `PUT /stages/delivery/approve`. Once approved the row flips to an emerald success state showing the approved-at timestamp. Hidden in client mode (clients use the right-rail Approval Gate).
+- Version History panel now shows file count badge, makes each entry a clickable button that switches `activeVideo`, and renders `v{N}` based on count, fixing the bug where it used the non-existent `uploaded_at` field instead of `created_at`.
+- Fixed `text-[#ccc]` → `text-[#141414]/80` everywhere on white cards (review comments, feedback display). Plus `text-[#555]` → `text-[#141414]/55` on the empty-reviews helper text.
+
+**Verified**
+- `/app/tests/smoke_delivery_polish.py` — 5/5: set/persist/clear final vendor, full manifest content (counts + schema + script content), unauth 401.
+- End-to-end Playwright run: opened a real project as admin, clicked Delivery, clicked Export Package — browser actually downloaded `Brief_Debug_delivery_manifest.json` (2.4KB) with the right schema + final-vendor field populated.
+
+### Storyboard P2/P3 features verified (Feb 2026)
+Two-pass style transfer (P2) and Environment Lock via `scene_image_url` (P3) were already implemented in `generator_routes.py` (lines 549–582 multi-ref Kontext, 615–641 second pass anchored to panel #1) and wired in the UI (`StoryboardMaker.jsx` two-pass checkbox + scene reference upload). Added `/app/tests/smoke_storyboard_two_pass.py` — 4/4: parse returns Character Bible + per-panel prompts, `generate-from-prompts` accepts both flags, response echoes `two_pass=True`, credits correctly charged (3 panels × 100cr × 2 = 600cr) with no leaks.
+
 ### Global `window.fetch` Bearer wrapper (Feb 2026)
 **Problem:** 19 agency pages (ProjectView, StoryboardStage, CharacterStage, ScriptStage, DeliveryStage, ProductionStage, CommunicationPanel, TemplateMarketplace, RevenueAnalytics, etc.) made **~101 raw `fetch()` calls** using `credentials: "include"`. These worked in normal Chrome thanks to the session cookie but **silently broke in incognito** (where the ingress CORS rewrite drops the Set-Cookie header) — every stage would render empty / "not found".
 

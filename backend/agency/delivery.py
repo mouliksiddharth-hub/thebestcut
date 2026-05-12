@@ -141,3 +141,116 @@ async def delete_delivery_review(project_id: str, review_id: str, request: Reque
         raise HTTPException(status_code=403, detail="Only the author can delete this review")
     await _s.db.delivery_reviews.delete_one({"review_id": review_id, "project_id": project_id})
     return {"deleted": True}
+
+
+# ─── Final vendor (whose cut is shipping) ───
+
+@_s.router.put("/projects/{project_id}/delivery/final-vendor")
+async def set_final_vendor(project_id: str, request: Request):
+    """Mark which vendor's cut is the final/shipping one. Persisted on the project doc."""
+    user = await require_paid_user(request)
+    body = await request.json()
+    vendor_email = (body.get("vendor_email") or "").strip()
+    project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    await _s.db.projects.update_one(
+        {"project_id": project_id},
+        {"$set": {
+            "delivery_final_vendor": vendor_email or None,
+            "delivery_final_vendor_set_by": user["user_id"],
+            "delivery_final_vendor_set_at": datetime.now(timezone.utc).isoformat(),
+        }}
+    )
+    return {"project_id": project_id, "delivery_final_vendor": vendor_email or None}
+
+
+# ─── Export manifest (single JSON with every deliverable URL) ───
+
+@_s.router.get("/projects/{project_id}/delivery/export")
+async def export_delivery_manifest(project_id: str, request: Request):
+    """Return a comprehensive manifest of every artefact for the project.
+
+    Frontend downloads this as a JSON file — gives the client one document
+    listing every asset URL + script + character refs + storyboard panels +
+    production assets + final deliveries, ready for handoff.
+    """
+    user = await get_current_user(request)
+    project = await _s.db.projects.find_one({"project_id": project_id}, {"_id": 0})
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    brief = await _s.db.briefs.find_one({"project_id": project_id}, {"_id": 0}) or {}
+    script = await _s.db.scripts.find_one({"project_id": project_id}, {"_id": 0}) or {}
+    characters = await _s.db.characters.find({"project_id": project_id}, {"_id": 0}).to_list(50)
+    storyboards = await _s.db.storyboards.find({"project_id": project_id}, {"_id": 0}).to_list(20)
+    storyboard_scenes = await _s.db.storyboard_scenes.find({"project_id": project_id}, {"_id": 0}).to_list(200)
+    prod_files = await _s.db.production_files.find({"project_id": project_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    delivery_files = await _s.db.delivery_files.find({"project_id": project_id}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    reviews = await _s.db.delivery_reviews.find({"project_id": project_id}, {"_id": 0}).sort("timestamp", 1).to_list(500)
+
+    manifest = {
+        "schema": "thebestcut.delivery.manifest.v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_by": {"user_id": user["user_id"], "email": user.get("email", "")},
+        "project": {
+            "project_id": project.get("project_id"),
+            "name": project.get("name"),
+            "client_email": project.get("client_email"),
+            "status": project.get("status"),
+            "created_at": project.get("created_at"),
+            "final_vendor": project.get("delivery_final_vendor"),
+        },
+        "brief": brief,
+        "script": {
+            "content": script.get("content") or script.get("script") or "",
+            "version": script.get("version"),
+            "updated_at": script.get("updated_at"),
+        },
+        "characters": [{
+            "character_id": c.get("character_id"),
+            "name": c.get("name"),
+            "image_url": c.get("image_url"),
+            "framing": c.get("framing"),
+            "seed": c.get("seed"),
+        } for c in characters],
+        "storyboards": [{
+            "storyboard_id": s.get("storyboard_id"),
+            "panels": s.get("panels", []),
+            "seed": s.get("seed"),
+            "style": s.get("style"),
+        } for s in storyboards],
+        "storyboard_scenes": storyboard_scenes,
+        "production_files": [{
+            "file_id": p.get("file_id"),
+            "url": p.get("file_url"),
+            "name": p.get("original_name"),
+            "type": p.get("file_type"),
+            "notes": p.get("notes"),
+            "feedback": p.get("feedback"),
+            "uploaded_at": p.get("created_at"),
+        } for p in prod_files],
+        "delivery_files": [{
+            "file_id": d.get("delivery_file_id"),
+            "url": d.get("file_url"),
+            "name": d.get("original_name"),
+            "notes": d.get("notes"),
+            "feedback": d.get("feedback"),
+            "uploaded_at": d.get("created_at"),
+        } for d in delivery_files],
+        "timestamp_reviews": [{
+            "review_id": r.get("review_id"),
+            "timestamp": r.get("timestamp"),
+            "text": r.get("text"),
+            "author": r.get("author_name"),
+            "created_at": r.get("created_at"),
+        } for r in reviews],
+        "counts": {
+            "characters": len(characters),
+            "storyboards": len(storyboards),
+            "production_files": len(prod_files),
+            "delivery_files": len(delivery_files),
+            "reviews": len(reviews),
+        },
+    }
+    return manifest

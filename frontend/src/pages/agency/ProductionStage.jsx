@@ -190,7 +190,7 @@ function FileCard({ file, onDelete, onSaveFeedback, apiBase, user }) {
         {file.feedback && !showFeedback && (
           <div className="bg-[#F59E0B]/5 rounded-lg p-2 border border-[#F59E0B]/15" data-testid={`feedback-display-${file.file_id}`}>
             <p className="text-xs text-[#F59E0B] font-medium mb-0.5">Feedback</p>
-            <p className="text-xs text-[#ccc]">{file.feedback}</p>
+            <p className="text-xs text-[#141414]/80 whitespace-pre-wrap">{file.feedback}</p>
           </div>
         )}
 

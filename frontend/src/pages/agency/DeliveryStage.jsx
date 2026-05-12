@@ -11,14 +11,78 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
   const [submitting, setSubmitting] = useState(false);
   const [activeVideo, setActiveVideo] = useState(null);
   const [assignments, setAssignments] = useState([]);
-  const [selectedVendor, setSelectedVendor] = useState("");
+  const [selectedVendor, setSelectedVendor] = useState(project?.delivery_final_vendor || "");
+  const [savingVendor, setSavingVendor] = useState(false);
+  const [vendorSavedAt, setVendorSavedAt] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const fileRef = useRef(null);
   const videoRef = useRef(null);
   const API = process.env.REACT_APP_BACKEND_URL;
+  const isApproved = project?.stages?.delivery?.approved === true;
 
   useEffect(() => { fetchFiles(); fetchReviews(); fetchAssignments(); }, [projectId]);
+
+  // Keep the final-vendor selector in sync if the project doc changes (e.g. after onUpdate)
+  useEffect(() => {
+    setSelectedVendor(project?.delivery_final_vendor || "");
+  }, [project?.delivery_final_vendor]);
+
+  const saveFinalVendor = async (vendor_email) => {
+    setSavingVendor(true);
+    try {
+      await fetch(`${API}/api/agency/projects/${projectId}/delivery/final-vendor`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ vendor_email }),
+      });
+      setVendorSavedAt(Date.now());
+      onUpdate && onUpdate();
+    } catch (e) { console.error(e); }
+    finally { setSavingVendor(false); }
+  };
+
+  const exportPackage = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch(`${API}/api/agency/projects/${projectId}/delivery/export`, { credentials: "include" });
+      if (!res.ok) throw new Error("Export failed");
+      const manifest = await res.json();
+      const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeName = (manifest?.project?.name || "project").replace(/[^a-z0-9-_]+/gi, "_").slice(0, 60);
+      a.download = `${safeName}_delivery_manifest.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error(e);
+      alert("Export failed — please retry.");
+    } finally { setExporting(false); }
+  };
+
+  const approveDelivery = async () => {
+    if (!window.confirm("Approve final delivery? This marks the project as shipped.")) return;
+    setApproving(true);
+    try {
+      const res = await fetch(`${API}/api/agency/projects/${projectId}/stages/delivery/approve`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ approved: true }),
+      });
+      if (!res.ok) throw new Error("Approve failed");
+      onUpdate && onUpdate();
+    } catch (e) {
+      console.error(e);
+      alert("Approval failed — please retry.");
+    } finally { setApproving(false); }
+  };
 
   const fetchAssignments = async () => {
     try {
@@ -157,10 +221,15 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
         <div className="card p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-[#141414]/50 mb-2 flex items-center gap-1.5">
             <UserCheck className="w-3.5 h-3.5" /> Final Vendor
+            {savingVendor && <Loader className="w-3 h-3 animate-spin ml-1" />}
+            {!savingVendor && vendorSavedAt && (
+              <span className="text-[10px] text-emerald-600 ml-1 font-medium normal-case tracking-normal">Saved</span>
+            )}
           </h4>
           {assignments.filter(a => a.stage === "delivery" || a.stage === "production").length > 0 ? (
             <select
-              value={selectedVendor} onChange={e => setSelectedVendor(e.target.value)}
+              value={selectedVendor}
+              onChange={(e) => { setSelectedVendor(e.target.value); saveFinalVendor(e.target.value); }}
               className="input-field text-sm w-full" data-testid="select-final-vendor"
             >
               <option value="">Select vendor...</option>
@@ -171,6 +240,9 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
           ) : (
             <p className="text-xs text-[#141414]/40">No vendors assigned</p>
           )}
+          {selectedVendor && (
+            <p className="text-[10px] text-[#141414]/50 mt-1.5">Shipping <span className="font-medium text-[#141414]">{selectedVendor}</span>'s cut</p>
+          )}
         </div>
 
         {/* Export Package */}
@@ -178,15 +250,15 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
           <h4 className="text-xs font-bold uppercase tracking-wider text-[#141414]/50 mb-2 flex items-center gap-1.5">
             <Package className="w-3.5 h-3.5" /> Export Package
           </h4>
-          <p className="text-[10px] text-[#141414]/40 mb-2">Video + Script + Storyboard + Assets</p>
+          <p className="text-[10px] text-[#141414]/40 mb-2">Manifest with every asset URL (video, script, storyboard, refs)</p>
           <button
-            onClick={() => { setExporting(true); setTimeout(() => setExporting(false), 2000); }}
-            disabled={exporting || files.length === 0}
+            onClick={exportPackage}
+            disabled={exporting}
             className="btn-secondary w-full text-xs py-2 flex items-center justify-center gap-1.5 disabled:opacity-40"
             data-testid="export-package-btn"
           >
             {exporting ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-            {exporting ? "Preparing..." : "Export All"}
+            {exporting ? "Preparing..." : "Download manifest"}
           </button>
         </div>
 
@@ -194,6 +266,7 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
         <div className="card p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-[#141414]/50 mb-2 flex items-center gap-1.5">
             <History className="w-3.5 h-3.5" /> Version History
+            <span className="text-[10px] text-[#141414]/40 ml-1 font-medium normal-case tracking-normal">({files.length})</span>
           </h4>
           <button
             onClick={() => setShowHistory(!showHistory)}
@@ -204,19 +277,52 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
           </button>
           {showHistory && (
             <div className="mt-2 space-y-1.5 max-h-40 overflow-y-auto">
+              {files.length === 0 && <p className="text-[10px] text-[#141414]/40">No files yet</p>}
               {files.map((f, i) => (
-                <div key={f.delivery_file_id} className="flex items-center justify-between py-1 text-[10px]">
-                  <span className="text-[#141414]/60 truncate">{f.original_name}</span>
-                  <span className="text-[#141414]/30 flex-shrink-0 ml-2">
-                    {f.uploaded_at ? new Date(f.uploaded_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}
+                <button key={f.delivery_file_id} onClick={() => setActiveVideo(f.delivery_file_id)}
+                  className={`w-full flex items-center justify-between py-1 text-[10px] hover:bg-black/[0.04] rounded px-1.5 transition-colors ${activeVideo === f.delivery_file_id ? "bg-black/[0.04]" : ""}`}>
+                  <span className="text-[#141414]/80 truncate flex items-center gap-1.5">
+                    <Film className="w-2.5 h-2.5 flex-shrink-0" />
+                    v{files.length - i} · {f.original_name}
                   </span>
-                </div>
+                  <span className="text-[#141414]/40 flex-shrink-0 ml-2">
+                    {f.created_at ? new Date(f.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}
+                  </span>
+                </button>
               ))}
-              {files.length === 0 && <p className="text-[10px] text-[#141414]/30">No files yet</p>}
             </div>
           )}
         </div>
       </div>
+
+      {/* Approve / status row */}
+      {files.length > 0 && (
+        <div className={`card p-4 flex items-center justify-between ${isApproved ? "bg-emerald-50/40 border-emerald-200/60" : ""}`} data-testid="delivery-approve-row">
+          <div className="flex items-center gap-2.5">
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center ${isApproved ? "bg-emerald-500/15 text-emerald-700" : "bg-[#f2f1ee] text-[#141414]/40"}`}>
+              <Check className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">
+                {isApproved ? "Delivery approved" : "Awaiting final approval"}
+              </p>
+              <p className="text-xs text-[#141414]/55">
+                {isApproved
+                  ? `Locked on ${project?.stages?.delivery?.approved_at ? new Date(project.stages.delivery.approved_at).toLocaleString() : "—"}`
+                  : "Once approved, the project is marked shipped."}
+              </p>
+            </div>
+          </div>
+          {!isApproved && !isClient && (
+            <button onClick={approveDelivery} disabled={approving}
+              className="btn-primary text-sm px-4 py-2 flex items-center gap-2 disabled:opacity-50"
+              data-testid="approve-delivery-btn">
+              {approving ? <Loader className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              Approve delivery
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Client mode: hide upload button */}
       {isClient && (
@@ -283,7 +389,7 @@ export default function DeliveryStage({ projectId, project, onUpdate, user, isCl
                       </button>
                     )}
                   </div>
-                  <p className="text-sm text-[#ccc] mt-0.5">{r.text}</p>
+                  <p className="text-sm text-[#141414]/85 mt-0.5 whitespace-pre-wrap">{r.text}</p>
                 </div>
               </div>
             ))}
@@ -344,7 +450,7 @@ function DeliveryFileCard({ file, videoRef, onDelete, onSaveFeedback, apiBase, u
       {file.feedback && !showFeedback && (
         <div className="bg-[#F59E0B]/5 rounded-lg p-2 mt-2 border border-[#F59E0B]/15" data-testid={`delivery-feedback-display-${file.delivery_file_id}`}>
           <p className="text-xs text-[#F59E0B] font-medium mb-0.5">Feedback</p>
-          <p className="text-xs text-[#ccc]">{file.feedback}</p>
+          <p className="text-xs text-[#141414]/80 whitespace-pre-wrap">{file.feedback}</p>
         </div>
       )}
 
