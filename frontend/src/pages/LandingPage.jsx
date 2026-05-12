@@ -2,8 +2,9 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, useInView, AnimatePresence } from "framer-motion";
 import Marquee from "react-fast-marquee";
-import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, Menu, X, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
+import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
 import { useAuth } from "../App";
+import SiteNav from "../components/SiteNav";
 
 const MARQUEE_IMAGES = [
   "/marquee/dark1.png",
@@ -61,28 +62,6 @@ const EDIT_TABS = [
     image: "https://images.unsplash.com/photo-1764557175375-9e2bea91530e?w=700&h=500&fit=crop&q=80",
   },
 ];
-
-const NAV_MENUS = {
-  product: {
-    label: "Product",
-    items: [
-      { icon: Type, title: "Script Generator", desc: "AI-powered ad scripts in seconds", href: "/script-generator" },
-      { icon: Palette, title: "Character AI", desc: "Hyper-realistic brand characters", href: "/character-generator" },
-      { icon: Clapperboard, title: "Storyboard Maker", desc: "Visual storyboards from scripts", href: "/storyboard-maker" },
-      { icon: Film, title: "Video Templates", desc: "UGC, product ads & more", href: "/templates" },
-      { icon: Building2, title: "Agency Mode", desc: "Full production pipeline", href: "/agency" },
-    ]
-  },
-  resources: {
-    label: "Resources",
-    items: [
-      { icon: Calculator, title: "ROI Calculator", desc: "See your potential savings", href: "/roi-calculator" },
-      { icon: BookOpen, title: "How It Works", desc: "Our filmmaking pipeline", href: "/how-it-works" },
-      { icon: BarChart3, title: "Case Studies", desc: "Results from real brands", href: "/case-studies" },
-      { icon: Zap, title: "API & Integrations", desc: "Connect with your stack", href: "/integrations" },
-    ]
-  },
-};
 
 /* ─── HELPERS ─── */
 
@@ -323,57 +302,6 @@ function EditLikeYouThink({ onStart }) {
   );
 }
 
-/* ─── NAV DROPDOWN ─── */
-
-function NavDropdown({ menu }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button
-        className="flex items-center gap-1 text-sm text-[#141414b2] hover:text-[#141414] transition-colors py-2"
-        style={{ letterSpacing: "-0.4px" }}
-        data-testid={`nav-menu-${menu.label.toLowerCase().replace(/\s/g, "-")}`}
-      >
-        {menu.label}
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.97 }}
-            transition={{ duration: 0.15 }}
-            className="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-50"
-          >
-            <div className="bg-white rounded-2xl border border-black/[0.08] shadow-xl shadow-black/[0.06] p-2 min-w-[320px]">
-              {menu.items.map((item) => {
-                const Icon = item.icon;
-                const Tag = item.href ? "a" : "div";
-                return (
-                  <Tag
-                    key={item.title}
-                    href={item.href || undefined}
-                    className="flex items-start gap-3 p-3 rounded-xl hover:bg-[#f5f5f3] transition-colors cursor-pointer group"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-[#f2f1ee] group-hover:bg-white flex items-center justify-center flex-shrink-0 transition-colors">
-                      <Icon className="w-4 h-4 text-[#141414]/60" />
-                    </div>
-                    <div>
-                      <p className="text-[14px] font-semibold text-[#141414] leading-tight">{item.title}</p>
-                      <p className="text-[12px] text-[#141414]/50 mt-0.5" style={{ letterSpacing: "-0.3px" }}>{item.desc}</p>
-                    </div>
-                  </Tag>
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 /* ─── ROI CALCULATOR ─── */
 
 function ROICalculator() {
@@ -505,7 +433,6 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { user, login } = useAuth();
   const [prompt, setPrompt] = useState("");
-  const [mobileMenu, setMobileMenu] = useState(false);
   const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true });
   const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true });
   const videoRefs = useRef({});
@@ -521,57 +448,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-white text-[#141414]" style={{ fontFamily: "'Inter', sans-serif" }}>
 
       {/* ─── NAV ─── */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-white border-b border-black/[0.06]">
-        <div className="max-w-[1400px] mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-8">
-            <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigate("/")}>
-              <img src="/logo-black.svg" alt="The Best Cut" className="w-8 h-8 object-contain" />
-              <span className="text-[16px] font-bold tracking-tight">The Best Cut</span>
-            </div>
-            <div className="hidden lg:flex items-center gap-1">
-              {Object.values(NAV_MENUS).map((menu) => (
-                <NavDropdown key={menu.label} menu={menu} />
-              ))}
-              <a href="/use-cases" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Use Cases</a>
-              <a href="/templates" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Templates</a>
-              <a href="/pricing" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Pricing</a>
-            </div>
-          </div>
-          <div className="hidden lg:flex items-center gap-3">
-            <button onClick={handleStart} className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-4 py-2" style={{ letterSpacing: "-0.4px" }}>
-              Log in
-            </button>
-            <button onClick={handleStart} className="text-sm bg-[#E63946] text-white px-5 py-2.5 rounded-full font-semibold hover:bg-[#d62f3c] transition-colors" data-testid="nav-start-btn" style={{ letterSpacing: "-0.4px" }}>
-              Start Creating
-            </button>
-          </div>
-          <button onClick={() => setMobileMenu(!mobileMenu)} className="lg:hidden text-[#141414]">
-            {mobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
-        {mobileMenu && (
-          <div className="lg:hidden bg-white border-t border-black/[0.06] px-6 py-5 space-y-4 max-h-[80vh] overflow-y-auto">
-            {Object.values(NAV_MENUS).map((menu) => (
-              <div key={menu.label}>
-                <p className="text-xs text-[#141414]/40 uppercase tracking-wider mb-2 font-semibold">{menu.label}</p>
-                {menu.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <a key={item.title} href={item.href || "#"} onClick={() => setMobileMenu(false)}
-                      className="flex items-center gap-3 py-2 text-[#141414b2] hover:text-[#141414]">
-                      <Icon className="w-4 h-4" />
-                      <span className="text-sm">{item.title}</span>
-                    </a>
-                  );
-                })}
-              </div>
-            ))}
-            <div className="pt-3 border-t border-black/[0.06]">
-              <button onClick={handleStart} className="w-full bg-[#E63946] text-white py-2.5 rounded-full font-semibold">Start Creating</button>
-            </div>
-          </div>
-        )}
-      </nav>
+      <SiteNav />
 
       {/* ─── HERO ─── */}
       <section className="relative min-h-screen flex flex-col items-center justify-center px-6 pt-24 pb-16 overflow-hidden bg-white">

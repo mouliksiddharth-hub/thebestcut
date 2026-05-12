@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ShoppingBag, Smartphone, Megaphone, Building2, Globe, ArrowRight } from "lucide-react";
 
+import SiteNav from "../components/SiteNav";
 const USE_CASES = [
   {
     icon: ShoppingBag, title: "E-commerce & D2C", color: "#E63946",
@@ -69,17 +70,9 @@ export default function UseCases() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-b border-black/[0.06]">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button onClick={() => navigate("/")} className="p-2 rounded-lg hover:bg-black/[0.04]" data-testid="back-btn"><ArrowLeft className="w-5 h-5" /></button>
-          <div className="flex items-center gap-2">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
-            <span className="text-sm font-bold">The Best Cut</span>
-          </div>
-        </div>
-      </header>
+      <SiteNav />
 
-      <main className="pt-28 pb-20 px-6">
+      <main className="pt-20 pb-20 px-6">
         <div className="max-w-4xl mx-auto">
           <h1 className="text-[48px] leading-[52px] sm:text-[60px] sm:leading-[64px] font-black uppercase tracking-tight mb-4" style={{ letterSpacing: "-0.02em" }}>
             Use Cases

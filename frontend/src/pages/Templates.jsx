@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Lock, Volume2, VolumeX } from "lucide-react";
+import { Lock, Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
+import SiteNav from "../components/SiteNav";
 
 export default function Templates() {
   const navigate = useNavigate();
@@ -63,24 +64,13 @@ export default function Templates() {
 
   return (
     <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="fixed top-0 left-0 right-0 z-50 glass">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button 
-            onClick={() => navigate("/dashboard")}
-            className="p-2 rounded-lg hover:bg-black/[0.06] transition-colors"
-            data-testid="back-btn"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold">Select Template</h1>
-            <p className="text-sm text-[#141414b2]">Choose a style for your video ad</p>
-          </div>
-        </div>
-      </header>
+      <SiteNav />
 
       <main className="pt-24 pb-10 px-6 max-w-7xl mx-auto">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold">Select a Template</h1>
+          <p className="text-sm text-[#141414b2] mt-1">Choose a style for your video ad</p>
+        </div>
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
           {templates.map((template, idx) => {
             const isLive = template.is_live;
