@@ -14,6 +14,30 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### "Request This" intake modal — Done-For-You lead capture (Feb 2026)
+The "Request This" CTA on Skincare Product Promo (introduced last task) was wired to the same login/dashboard handler. Replaced with a real, focused lead-capture flow:
+
+**Backend** — `POST /api/template-requests` in `server.py`:
+- Pydantic-validated `TemplateRequestPayload` (template_id, template_label, name, email, brand, brief, source).
+- Server-side validation: required fields + basic email format check, returns 400 with descriptive `detail`.
+- Persists to a new `template_requests` collection (`request_id, template_id, template_label, name, email, brand, brief, source, user_id?, user_email?, created_at, status: "new"`).
+- Best-effort attaches the logged-in user via `get_current_user` (open endpoint — anonymous landing-page visitors can request too).
+- Fires a rich Slack `chat.postMessage` via the existing `send_slack_notification()` helper: header block, key/value field grid (template, contact, brand, source), truncated brief blockquote, context line with `request_id` + auth status. Slack failure is swallowed (lead is still saved).
+
+**Frontend** — `/app/frontend/src/components/TemplateRequestModal.jsx`:
+- Single shared modal used by both `LandingPage.jsx` (`source: "landing_page"`) and `Templates.jsx` (`source: "templates_page"`).
+- Backdrop blur, esc-to-close, click-outside-to-close (blocked while submitting).
+- Form: name, email, brand (optional), brief textarea with a live char counter + 10-char minimum.
+- Auto-prefills `name`/`email` from `useAuth()` for logged-in users; stays editable.
+- Submit button uses `disabled:opacity-50` until the brief is valid — proven correct via Playwright (`Send request` stayed disabled at 5 chars, enabled at 60 chars).
+- On success: animated check + "Request received" panel showing the email it'll be replied to within 24h. Submitting state, server error display, and graceful reset on re-open.
+- All elements carry data-testids: `template-request-modal`, `template-request-{name,email,brand,brief}`, `template-request-submit`, `template-request-success`, `template-request-close`, `template-request-error`, `template-request-done-close`.
+
+**Verified end-to-end** on the live preview URL:
+- Anonymous flow (Landing): Skincare "Request This" hover button opens modal → fill form → submit → success view rendered → Mongo doc `treq_…` persisted with `source: "landing_page"`.
+- Authed flow (Templates page): button opens modal with `name="Nitin Raj"`/`email="nitinraj@t9l.com"` auto-prefilled → server returns success → Mongo doc with `source: "templates_page"` + `user_id`/`user_email` linked.
+- Server-side: `POST /api/template-requests` returns `{request_id, ok: true}` on valid; rejects empty brief (400 "name, email and brief are required"); rejects malformed email (400 "Enter a valid email").
+
 ### Templates row — group labels + Coming Soon polish (Feb 2026)
 Same horizontal layout on both surfaces (`LandingPage.jsx` "See It In Action" row, `Templates.jsx` 4-column grid). No stacking, no tabs — just light-grey uppercase group labels sitting flush above cards + a CTA + state change pass:
 

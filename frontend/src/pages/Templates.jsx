@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
 import SiteNav from "../components/SiteNav";
+import TemplateRequestModal from "../components/TemplateRequestModal";
 
 /**
  * Group classification rules (matches Landing page):
@@ -31,6 +32,7 @@ export default function Templates() {
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mutedVideos, setMutedVideos] = useState({});
+  const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
   // Local video files - same as landing page
@@ -195,7 +197,13 @@ export default function Templates() {
 
                   {isLive ? (
                     <button
-                      onClick={() => navigate(template.route || `/create/${template.template_id}`)}
+                      onClick={() => {
+                        if (isSkincare) {
+                          setRequestModal({ templateId: template.template_id, templateLabel: template.name });
+                        } else {
+                          navigate(template.route || `/create/${template.template_id}`);
+                        }
+                      }}
                       className="btn-primary w-full text-sm py-3"
                       data-testid={isSkincare ? `request-${template.template_id}` : `use-${template.template_id}`}
                     >
@@ -218,6 +226,14 @@ export default function Templates() {
           })()}
         </div>
       </main>
+
+      <TemplateRequestModal
+        open={!!requestModal}
+        onClose={() => setRequestModal(null)}
+        templateId={requestModal?.templateId}
+        templateLabel={requestModal?.templateLabel}
+        source="templates_page"
+      />
     </div>
   );
 }

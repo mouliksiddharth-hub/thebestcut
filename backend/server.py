@@ -582,6 +582,79 @@ async def get_sample_videos():
     """Get sample videos for landing page"""
     return SAMPLE_VIDEOS
 
+
+# ============ TEMPLATE REQUEST ("Request This" / Done-For-You intake) ============
+
+class TemplateRequestPayload(BaseModel):
+    template_id: str
+    template_label: Optional[str] = ""
+    name: str
+    email: str
+    brand: Optional[str] = ""
+    brief: str
+    # Free-form context — surface (landing/templates), referrer, anything the
+    # frontend wants to ship along with the lead.
+    source: Optional[str] = "templates_page"
+
+@api_router.post("/template-requests")
+async def create_template_request(payload: TemplateRequestPayload, request: Request):
+    """Done-For-You lead intake: persist the request and ping Slack."""
+    name = (payload.name or "").strip()
+    email = (payload.email or "").strip()
+    brief = (payload.brief or "").strip()
+    if not name or not email or not brief:
+        raise HTTPException(status_code=400, detail="name, email and brief are required")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid email")
+
+    # Best-effort: attach the logged-in user if a session is present, but the
+    # endpoint stays open so anonymous landing-page visitors can request too.
+    user = None
+    try:
+        user = await get_current_user(request)
+    except Exception:
+        pass
+
+    request_id = f"treq_{uuid.uuid4().hex[:12]}"
+    doc = {
+        "request_id": request_id,
+        "template_id": payload.template_id,
+        "template_label": payload.template_label or payload.template_id,
+        "name": name,
+        "email": email,
+        "brand": (payload.brand or "").strip(),
+        "brief": brief,
+        "source": payload.source or "templates_page",
+        "user_id": user.user_id if user else None,
+        "user_email": user.email if user else None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "new",
+    }
+    await db.template_requests.insert_one(doc)
+
+    # Fire Slack notification (best-effort — never blocks the response)
+    text = f":incoming_envelope: New Done-For-You request: *{doc['template_label']}*"
+    blocks = [
+        {"type": "header", "text": {"type": "plain_text", "text": "Done-For-You request"}},
+        {"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*Template*\n{doc['template_label']} (`{doc['template_id']}`)"},
+            {"type": "mrkdwn", "text": f"*From*\n{name} <{email}>"},
+            {"type": "mrkdwn", "text": f"*Brand*\n{doc['brand'] or '—'}"},
+            {"type": "mrkdwn", "text": f"*Source*\n{doc['source']}"},
+        ]},
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*Brief*\n>{brief[:500]}"}},
+        {"type": "context", "elements": [
+            {"type": "mrkdwn", "text": f"request_id `{request_id}` · {'authed user' if user else 'anonymous visitor'}"}
+        ]},
+    ]
+    try:
+        await send_slack_notification(text=text, blocks=blocks)
+    except Exception as e:
+        logger.error(f"Slack notify on template request failed: {e}")
+
+    return {"request_id": request_id, "ok": True}
+
+
 # ============ GENERATION ROUTES ============
 
 @api_router.post("/generations")

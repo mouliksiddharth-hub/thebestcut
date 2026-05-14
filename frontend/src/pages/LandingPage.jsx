@@ -5,6 +5,7 @@ import Marquee from "react-fast-marquee";
 import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
 import { useAuth } from "../App";
 import SiteNav from "../components/SiteNav";
+import TemplateRequestModal from "../components/TemplateRequestModal";
 
 const MARQUEE_IMAGES = [
   "/marquee/dark1.png",
@@ -435,6 +436,7 @@ export default function LandingPage() {
   const [prompt, setPrompt] = useState("");
   const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true });
   const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true });
+  const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
   const handleStart = () => { if (user) navigate("/dashboard"); else login(); };
@@ -588,7 +590,7 @@ export default function LandingPage() {
                             data-testid={`mute-${t.id}`}>
                             {muted[t.id] ? "Unmute" : "Mute"}
                           </button>
-                          <button onClick={handleStart}
+                          <button onClick={() => setRequestModal({ templateId: t.id, templateLabel: t.label })}
                             className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
                             data-testid={`request-${t.id}`}>
                             Request This
@@ -862,6 +864,14 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      <TemplateRequestModal
+        open={!!requestModal}
+        onClose={() => setRequestModal(null)}
+        templateId={requestModal?.templateId}
+        templateLabel={requestModal?.templateLabel}
+        source="landing_page"
+      />
     </div>
   );
 }
