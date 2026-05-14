@@ -277,8 +277,16 @@ function AuthProvider({ children }) {
     // registered in Google Cloud Console and bounces the user to accounts.google.com
     // directly — no Emergent server in the flow, no Emergent branding on the
     // consent screen.
+    //
+    // We forward `return_origin=window.location.origin` so the backend knows
+    // which frontend host to send the user back to. This matters in production
+    // where REACT_APP_BACKEND_URL points at the Emergent deployment host
+    // (e.g. bestcut-continue.emergent.host) but the user is on a custom
+    // domain (e.g. thebestcut.com) — without this the final redirect would
+    // strand the user on the backend host.
     const target = (from && from.startsWith("/")) ? from : "/dashboard";
-    window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}`;
+    const returnOrigin = encodeURIComponent(window.location.origin);
+    window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}&return_origin=${returnOrigin}`;
   };
 
   const logout = async () => {

@@ -51,22 +51,59 @@ def _google_redirect_uri(request: Request) -> str:
     return f"{proto}://{host}/api/auth/google/callback"
 
 
+# Allowlist of frontend origins we'll bounce users back to after OAuth.
+# Pulled from env (comma-separated) so each environment can extend it
+# without code changes. We always include the request's own derived
+# origin as a fallback, so preview keeps working unchanged.
+_DEFAULT_FRONTEND_ORIGINS = (
+    "https://thebestcut.com,"
+    "https://www.thebestcut.com,"
+    "https://bestcut-continue.preview.emergentagent.com,"
+    "https://bestcut-continue.emergent.host"
+)
+
+
+def _allowed_frontend_origins() -> set[str]:
+    raw = os.environ.get("ALLOWED_FRONTEND_ORIGINS") or _DEFAULT_FRONTEND_ORIGINS
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
+def _safe_return_origin(candidate: str | None, request: Request) -> str:
+    """Return `candidate` only if it's in the allowlist, else derive from request."""
+    if candidate:
+        c = candidate.strip().rstrip("/")
+        if c in _allowed_frontend_origins():
+            return c
+        logger.warning(f"return_origin {c!r} not in allowlist — falling back to request host")
+    proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host") or request.url.netloc
+    return f"{proto}://{host}"
+
+
 @router.get("/google/login")
-async def google_login(request: Request, redirect: str = "/dashboard"):
+async def google_login(request: Request, redirect: str = "/dashboard", return_origin: str = ""):
     """Kick off the Google OAuth Authorization Code flow.
 
     Issues a CSRF-protection `state` token, stashes the user's post-login
     redirect target alongside it in MongoDB (5-min TTL), and redirects the
     browser to Google's consent screen.
+
+    `return_origin` (validated against allowlist) lets the frontend tell us
+    which host to bounce the user back to. Critical in production where the
+    user's custom domain (thebestcut.com) differs from the deployment host
+    (bestcut-continue.emergent.host) that REACT_APP_BACKEND_URL points at.
     """
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
     if not client_id:
         raise HTTPException(status_code=500, detail="Google OAuth not configured")
 
+    safe_origin = _safe_return_origin(return_origin or None, request)
+
     state = secrets.token_urlsafe(32)
     await db.oauth_login_states.insert_one({
         "state": state,
         "redirect": redirect,
+        "return_origin": safe_origin,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
     })
@@ -150,9 +187,11 @@ async def google_callback(request: Request, code: str = "", state: str = ""):
     target = state_doc.get("redirect") or "/dashboard"
     if not target.startswith("/"):
         target = "/dashboard"
-    proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
-    host = request.headers.get("x-forwarded-host") or request.url.netloc
-    return RedirectResponse(f"{proto}://{host}{target}#session_id={one_time_id}")
+    # Prefer the frontend origin the user came from (validated at /login time);
+    # fall back to deriving from the callback request if it's missing (e.g.
+    # stale state docs from before this change rolled out).
+    origin = state_doc.get("return_origin") or _safe_return_origin(None, request)
+    return RedirectResponse(f"{origin}{target}#session_id={one_time_id}")
 
 
 class SessionRequest(BaseModel):
