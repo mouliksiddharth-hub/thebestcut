@@ -14,6 +14,19 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Templates row — group labels + Coming Soon polish (Feb 2026)
+Same horizontal layout on both surfaces (`LandingPage.jsx` "See It In Action" row, `Templates.jsx` 4-column grid). No stacking, no tabs — just light-grey uppercase group labels sitting flush above cards + a CTA + state change pass:
+
+- **Order**: SELF-SERVE → DONE FOR YOU → (generator tools, unlabeled) → COMING SOON. Templates.jsx sorts by group via a `classify(template)` helper; Landing.jsx splits the array literals to match.
+- **Labels (`text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35`)**: only the first card in each group renders text; siblings keep an `h-4` placeholder so card-thumbnail tops stay aligned. Each group label carries `data-testid="group-label-{group}"`.
+- **SELF-SERVE** → Brand Awareness only. CTA stays "Use This Template" (Templates) / "Generate" (Landing hover).
+- **DONE FOR YOU** → Skincare Product Promo. CTA now reads **"Request This"** on both surfaces (Templates page button + Landing hover button), test-id `request-ugc_with_product`.
+- **COMING SOON** → every blurred preview tile (Templates: `is_live === false`; Landing: the 8 hardcoded agency-only IDs). Lock icon + "Agency Access Only" copy replaced with a single rounded "Coming Soon" pill (`text-[10px] font-bold uppercase tracking-[0.14em] px-3.5 py-1.5 rounded-full bg-white/85 text-[#141414]/70 backdrop-blur-sm`); blur preserved. Disabled bottom CTA on Templates also relabeled "Coming Soon".
+
+**Verified** via Playwright on the live preview URL:
+- Templates page (auth as admin): all 3 group labels render with correct text; 8 Coming Soon badges, 0 Lock icons, zero occurrences of "Agency Access Only" copy anywhere in the DOM; first 4 cards in render order are `ugc_without_product, ugc_with_product, script_generator, character_generator` — exactly the spec'd grouping.
+- Landing `/` `#templates`: same checks pass; "Request This" hover button confirmed on Skincare card.
+
 ### Agency Delivery stage polish (Feb 2026)
 The Delivery stage had three obvious UX gaps that all looked functional but were mocked or broken:
 1. **Final Vendor dropdown** — selection wasn't persisted anywhere; reloading the page reset it.

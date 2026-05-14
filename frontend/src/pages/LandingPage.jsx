@@ -519,12 +519,14 @@ export default function LandingPage() {
           <FadeIn delay={0.1}>
             <div className="relative">
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
-                {/* Live video templates */}
+                {/* ─── SELF-SERVE: Brand Awareness (live, user generates themselves) ─── */}
                 {[
-                  { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
                   { id: "ugc_without_product", label: "Brand Awareness", desc: "Platforms, apps" },
-                ].map((t) => (
+                ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-self-serve-${t.id}`}>
+                      {idx === 0 ? "Self-Serve" : ""}
+                    </p>
                     <div className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]">
                       {loading[t.id] && (
                         <div className="absolute inset-0 flex items-center justify-center z-10 bg-black">
@@ -558,7 +560,48 @@ export default function LandingPage() {
                   </div>
                 ))}
 
-                {/* Agency-only templates — blurred with lock */}
+                {/* ─── DONE FOR YOU: Skincare Product Promo (CTA: "Request This") ─── */}
+                {[
+                  { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
+                ].map((t, idx) => (
+                  <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-done-for-you-${t.id}`}>
+                      {idx === 0 ? "Done For You" : ""}
+                    </p>
+                    <div className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]">
+                      {loading[t.id] && (
+                        <div className="absolute inset-0 flex items-center justify-center z-10 bg-black">
+                          <Loader className="w-5 h-5 animate-spin text-white/40" />
+                        </div>
+                      )}
+                      <video
+                        ref={el => videoRefs.current[t.id] = el}
+                        src={templateVideos[t.id].url}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        autoPlay loop muted playsInline preload="auto"
+                        onLoadedData={() => setLoading(p => ({ ...p, [t.id]: false }))}
+                      />
+                      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                        <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center gap-2">
+                          <button onClick={() => toggleMute(t.id)}
+                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg border-0"
+                            data-testid={`mute-${t.id}`}>
+                            {muted[t.id] ? "Unmute" : "Mute"}
+                          </button>
+                          <button onClick={handleStart}
+                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
+                            data-testid={`request-${t.id}`}>
+                            Request This
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-[14px] font-semibold mt-2.5">{t.label}</p>
+                    <p className="text-[12px] text-[#141414]/50">{t.desc}</p>
+                  </div>
+                ))}
+
+                {/* ─── COMING SOON: blurred preview tiles ─── */}
                 {[
                   { id: "testimonial_reel", label: "Testimonial Reel", desc: "Social proof ads" },
                   { id: "cinematic_promo", label: "Cinematic Promo", desc: "High-end brand film" },
@@ -568,18 +611,20 @@ export default function LandingPage() {
                   { id: "brand_story", label: "Brand Story", desc: "Origin narrative" },
                   { id: "app_demo_walk", label: "App Demo Walk", desc: "Feature highlights" },
                   { id: "event_teaser", label: "Event Teaser", desc: "Launch & hype" },
-                ].map((t) => (
+                ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-coming-soon-${t.id}`}>
+                      {idx === 0 ? "Coming Soon" : ""}
+                    </p>
                     <div className="group relative rounded-xl overflow-hidden aspect-[9/16]">
                       <img src={`/templates/${t.id}.png`} alt={t.label}
                         className="absolute inset-0 w-full h-full object-cover"
                         loading="lazy"
                         style={{ filter: "blur(6px) brightness(0.9)", transform: "scale(1.1)" }} />
                       <div className="absolute inset-0 bg-white/30 flex items-center justify-center z-10">
-                        <div className="text-center">
-                          <Lock className="w-8 h-8 text-[#141414]/20 mx-auto mb-2" />
-                          <span className="text-[#141414]/50 font-semibold text-xs tracking-wide">Agency Access Only</span>
-                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] px-3 py-1.5 rounded-full bg-white/85 text-[#141414]/70 backdrop-blur-sm" data-testid={`coming-soon-badge-${t.id}`}>
+                          Coming Soon
+                        </span>
                       </div>
                     </div>
                     <p className="text-[14px] font-semibold mt-2.5">{t.label}</p>
@@ -587,13 +632,14 @@ export default function LandingPage() {
                   </div>
                 ))}
 
-                {/* Generator templates — unlocked, at the end */}
+                {/* Generator tools — unlabeled, sit at the end */}
                 {[
                   { id: "script_generator", label: "Script Generator", desc: "AI-powered ad scripts", route: "/script-generator" },
                   { id: "character_generator", label: "Character Generator", desc: "Hyper-realistic characters", route: "/character-generator" },
                   { id: "storyboard_maker", label: "Storyboard Maker", desc: "Script to visual panels", route: "/storyboard-maker" },
                 ].map((t) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5" aria-hidden="true">&nbsp;</p>
                     <div className="group relative rounded-xl overflow-hidden aspect-[9/16] cursor-pointer"
                       onClick={() => navigate(t.route)}>
                       <img src={`/templates/${t.id}.png`} alt={t.label}

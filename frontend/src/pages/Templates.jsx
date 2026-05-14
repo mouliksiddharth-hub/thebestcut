@@ -1,8 +1,30 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { Lock, Volume2, VolumeX } from "lucide-react";
+import { Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
 import SiteNav from "../components/SiteNav";
+
+/**
+ * Group classification rules (matches Landing page):
+ *  - SELF-SERVE    → Brand Awareness only           (user generates themselves)
+ *  - DONE FOR YOU  → Skincare Product Promo only    (user requests, we deliver)
+ *  - COMING SOON   → any template with is_live=false (was "Agency Access Only")
+ *  - Generators (route set) → unlabeled, sit between DONE FOR YOU and COMING SOON
+ */
+const GROUPS = ["self_serve", "done_for_you", "tools", "coming_soon"];
+const GROUP_LABELS = {
+  self_serve: "Self-Serve",
+  done_for_you: "Done For You",
+  tools: "",
+  coming_soon: "Coming Soon",
+};
+function classify(template) {
+  if (template.template_id === "ugc_without_product") return "self_serve";
+  if (template.template_id === "ugc_with_product") return "done_for_you";
+  if (template.route) return "tools";
+  if (template.is_live === false) return "coming_soon";
+  return "tools";
+}
 
 export default function Templates() {
   const navigate = useNavigate();
@@ -72,20 +94,40 @@ export default function Templates() {
           <p className="text-sm text-[#141414b2] mt-1">Choose a style for your video ad</p>
         </div>
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {templates.map((template, idx) => {
+          {(() => {
+            // Stable sort by group rank; keep API order within each group.
+            const groupRank = (t) => GROUPS.indexOf(classify(t));
+            const sorted = [...templates].sort((a, b) => groupRank(a) - groupRank(b));
+            // Track which group's first card we've already labeled
+            const seen = new Set();
+            return sorted.map((template, idx) => {
             const isLive = template.is_live;
             const videoData = templateVideos[template.template_id];
             const isMuted = mutedVideos[template.template_id] !== false;
             const isGenerator = !!template.route;
             const hasTemplateImage = !videoData;
+            const group = classify(template);
+            const groupLabel = GROUP_LABELS[group];
+            const isFirstInGroup = groupLabel && !seen.has(group);
+            if (isFirstInGroup) seen.add(group);
+            const isSkincare = template.template_id === "ugc_with_product";
+            const isComingSoon = group === "coming_soon";
 
             return (
               <div 
                 key={template.template_id}
-                className="card overflow-hidden relative animate-fade-up"
-                style={{ animationDelay: `${idx * 0.1}s` }}
+                className="animate-fade-up"
+                style={{ animationDelay: `${idx * 0.05}s` }}
                 data-testid={`template-${template.template_id}`}
               >
+                {/* Group label slot — only the first card in each group renders text. Others keep height so cards align. */}
+                <p
+                  className="h-4 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#141414]/35"
+                  data-testid={isFirstInGroup ? `group-label-${group}` : undefined}
+                >
+                  {isFirstInGroup ? groupLabel : "\u00A0"}
+                </p>
+                <div className="card overflow-hidden relative">
                   <div className="aspect-[9/16] relative bg-[#f2f1ee] overflow-hidden">
                   {isLive && videoData ? (
                     <>
@@ -117,10 +159,12 @@ export default function Templates() {
                         loading="lazy"
                         style={{ filter: "blur(6px) brightness(0.9)", transform: "scale(1.1)" }} />
                       <div className="absolute inset-0 bg-white/30 flex items-center justify-center z-10">
-                        <div className="text-center">
-                          <Lock className="w-10 h-10 text-[#141414]/20 mx-auto mb-2" />
-                          <span className="text-[#141414]/50 font-semibold text-sm tracking-wide">Agency Access Only</span>
-                        </div>
+                        <span
+                          className="text-[11px] font-bold uppercase tracking-[0.14em] px-3.5 py-1.5 rounded-full bg-white/85 text-[#141414]/70 backdrop-blur-sm"
+                          data-testid={`coming-soon-badge-${template.template_id}`}
+                        >
+                          Coming Soon
+                        </span>
                       </div>
                     </div>
                   )}
@@ -153,22 +197,25 @@ export default function Templates() {
                     <button
                       onClick={() => navigate(template.route || `/create/${template.template_id}`)}
                       className="btn-primary w-full text-sm py-3"
-                      data-testid={`use-${template.template_id}`}
+                      data-testid={isSkincare ? `request-${template.template_id}` : `use-${template.template_id}`}
                     >
-                      {isGenerator ? "Open Generator" : "Use This Template"}
+                      {isSkincare ? "Request This" : isGenerator ? "Open Generator" : "Use This Template"}
                     </button>
                   ) : (
                     <button
                       disabled
                       className="btn-secondary w-full text-sm py-3 opacity-50 cursor-not-allowed"
+                      data-testid={`coming-soon-${template.template_id}`}
                     >
-                      Agency Access Only
+                      Coming Soon
                     </button>
                   )}
                 </div>
+                </div>
               </div>
             );
-          })}
+            });
+          })()}
         </div>
       </main>
     </div>
