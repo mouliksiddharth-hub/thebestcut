@@ -189,11 +189,23 @@ export default function Dashboard() {
 
         <div className="p-6 lg:p-10 pt-20 lg:pt-10">
           {/* Welcome Section */}
-          <div className="mb-10">
-            <h1 className="text-3xl font-bold tracking-tight mb-2">
-              Welcome back, {user?.name?.split(' ')[0]}!
-            </h1>
-            <p className="text-[#141414b2]">Create your next scroll-stopping video ad.</p>
+          <div className="mb-10 flex items-end justify-between gap-4 flex-wrap">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight mb-2">
+                Welcome back, {user?.name?.split(' ')[0]}!
+              </h1>
+              <p className="text-[#141414b2]">Create your next scroll-stopping video ad.</p>
+            </div>
+            {user?.is_admin && (
+              <button
+                onClick={() => navigate("/admin/requests")}
+                className="px-3.5 py-2 rounded-full bg-white border border-black/[0.08] text-xs font-semibold hover:bg-[#f2f1ee] flex items-center gap-1.5 self-start"
+                data-testid="dashboard-admin-inbox-link"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E63946]" />
+                Request Inbox
+              </button>
+            )}
           </div>
 
           {/* Quick Actions */}

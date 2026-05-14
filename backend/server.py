@@ -196,7 +196,8 @@ TEMPLATES = [
         "best_for": "E-commerce, D2C, consumer goods",
         "duration_seconds": 30,
         "duration_locked": True,
-        "credits_cost": 2000
+        "credits_cost": 2000,
+        "category": "done_for_you"
     },
     {
         "template_id": "ugc_without_product",
@@ -270,9 +271,10 @@ TEMPLATES = [
         "description": "Hero product shots with cinematic framing and lighting",
         "example_video_url": "",
         "example_thumbnail_url": "",
-        "is_live": False,
+        "is_live": True,
         "phase": 2,
-        "best_for": "Premium products, launches"
+        "best_for": "Premium products, launches",
+        "category": "done_for_you"
     },
     {
         "template_id": "comparison_ad",
@@ -300,9 +302,10 @@ TEMPLATES = [
         "description": "High-end brand film with cinematic production quality",
         "example_video_url": "",
         "example_thumbnail_url": "",
-        "is_live": False,
+        "is_live": True,
         "phase": 2,
-        "best_for": "High-end brand film"
+        "best_for": "High-end brand film",
+        "category": "done_for_you"
     },
     {
         "template_id": "app_demo_walk",
@@ -653,6 +656,51 @@ async def create_template_request(payload: TemplateRequestPayload, request: Requ
         logger.error(f"Slack notify on template request failed: {e}")
 
     return {"request_id": request_id, "ok": True}
+
+
+# ─── Admin inbox: list + update template requests ───
+
+async def _require_admin(request: Request) -> User:
+    user = await require_auth(request)
+    if user.email not in ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Admin only")
+    return user
+
+@api_router.get("/admin/template-requests")
+async def list_template_requests(request: Request, status: Optional[str] = None, limit: int = 200):
+    """Admin: list every Done-For-You lead, optionally filtered by status."""
+    await _require_admin(request)
+    q: dict = {}
+    if status and status != "all":
+        q["status"] = status
+    docs = await db.template_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 500))
+    # status counts for the filter bar
+    pipeline = [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]
+    counts_raw = await db.template_requests.aggregate(pipeline).to_list(50)
+    counts = {row["_id"]: row["n"] for row in counts_raw if row.get("_id")}
+    total = sum(counts.values())
+    return {"items": docs, "counts": counts, "total": total}
+
+class UpdateTemplateRequestPayload(BaseModel):
+    status: Optional[str] = None  # new | replied | closed
+    internal_note: Optional[str] = None
+
+@api_router.put("/admin/template-requests/{request_id}")
+async def update_template_request(request_id: str, payload: UpdateTemplateRequestPayload, request: Request):
+    """Admin: update a lead's status or internal note."""
+    user = await _require_admin(request)
+    existing = await db.template_requests.find_one({"request_id": request_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Not found")
+    updates: dict = {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.email}
+    if payload.status is not None:
+        if payload.status not in ("new", "replied", "closed"):
+            raise HTTPException(status_code=400, detail="status must be one of new|replied|closed")
+        updates["status"] = payload.status
+    if payload.internal_note is not None:
+        updates["internal_note"] = payload.internal_note.strip()
+    await db.template_requests.update_one({"request_id": request_id}, {"$set": updates})
+    return await db.template_requests.find_one({"request_id": request_id}, {"_id": 0})
 
 
 # ============ GENERATION ROUTES ============

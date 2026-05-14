@@ -30,7 +30,9 @@ const LOCKED_TEMPLATES = [
 
 const templateVideos = {
   ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
-  ugc_without_product: { url: "/videos/without_product.mp4?v=6" }
+  ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+  cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=1" },
+  product_showcase: { url: "/videos/product_showcase.mp4?v=1" },
 };
 
 const EDIT_TABS = [
@@ -434,8 +436,8 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { user, login } = useAuth();
   const [prompt, setPrompt] = useState("");
-  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true });
-  const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true });
+  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true, product_showcase: true });
+  const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true, product_showcase: true });
   const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
@@ -562,9 +564,11 @@ export default function LandingPage() {
                   </div>
                 ))}
 
-                {/* ─── DONE FOR YOU: Skincare Product Promo (CTA: "Request This") ─── */}
+                {/* ─── DONE FOR YOU: Skincare + Cinematic + Product Showcase (CTA: "Request This") ─── */}
                 {[
                   { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
+                  { id: "cinematic_promo", label: "Cinematic Promo", desc: "High-end brand film" },
+                  { id: "product_showcase", label: "Product Showcase", desc: "Hero product shots" },
                 ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
                     <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-done-for-you-${t.id}`}>
@@ -606,8 +610,6 @@ export default function LandingPage() {
                 {/* ─── COMING SOON: blurred preview tiles ─── */}
                 {[
                   { id: "testimonial_reel", label: "Testimonial Reel", desc: "Social proof ads" },
-                  { id: "cinematic_promo", label: "Cinematic Promo", desc: "High-end brand film" },
-                  { id: "product_showcase", label: "Product Showcase", desc: "Hero product shots" },
                   { id: "comparison_ad", label: "Comparison Ad", desc: "Before vs after" },
                   { id: "tutorial_style", label: "Tutorial Style", desc: "How-to content" },
                   { id: "brand_story", label: "Brand Story", desc: "Origin narrative" },

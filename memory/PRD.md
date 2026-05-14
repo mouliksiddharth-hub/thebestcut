@@ -14,6 +14,33 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Admin Request Inbox + Done-For-You expansion (Feb 2026)
+
+**Two new Done-For-You templates** — Cinematic Promo and Product Showcase moved from the COMING SOON blur strip into the live DONE FOR YOU group on both surfaces. User-supplied Drive sample videos downloaded to `/app/frontend/public/videos/cinematic_promo.mp4` (50MB) and `product_showcase.mp4` (8MB) via `gdown --fuzzy`. Backend flipped `is_live=True` and stamped a new `category="done_for_you"` field; `ugc_with_product` (Skincare) also got the same tag. Frontend `templateVideos` map extended on both pages; classification helper now uses `template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)` so anything new just needs the tag. `isSkincare` was generalised to `isRequestable` — clicking any DONE FOR YOU card opens the `<TemplateRequestModal />` with the right `templateLabel`. Result on Landing: 1 SELF-SERVE → 3 DONE FOR YOU (3 Request This buttons) → generators → 6 COMING SOON (down from 8). All confirmed via Playwright.
+
+**Admin Request Inbox at `/admin/requests`** — the team now works leads from inside the app instead of just Slack.
+
+Backend (`server.py`):
+- `GET /api/admin/template-requests?status=new|replied|closed|all` — list with status filter + aggregate counts per status + total. Admin-only via new `_require_admin` helper that 403s non-admins.
+- `PUT /api/admin/template-requests/{request_id}` — update `status` (validated against the 3-state machine) and/or `internal_note`. Stamps `updated_at` + `updated_by` (admin's email).
+
+Frontend (`AdminRequestsInbox.jsx`):
+- Sticky header + Refresh, 4 status pills (New / Replied / Closed / All) with live counts.
+- Left list of leads showing name, status pill, email, template tag, brand, source, brief preview, relative-time stamp; selected row highlighted with red ring.
+- Right detail panel (sticky on lg+): full meta, brief in a quoted block, **Internal note** textarea with dirty-state Save/Saved indicator, and 3 action buttons:
+  - **Reply via email** → opens `mailto:` with pre-filled subject + body containing the original brief as a blockquote, *and* auto-flips status to `replied` if not already.
+  - **Mark replied** → one-click status flip (hidden when already replied).
+  - **Close** / **Reopen** depending on current status.
+- Soft admin guard (`user.is_admin === false` → friendly "Admins only" page); the real auth check is on the backend.
+- Discoverability: small "Request Inbox" pill rendered next to "Welcome back" on the Dashboard, visible only when `user.is_admin === true`.
+
+**Verified end-to-end on the live preview**:
+- Seeded 3 requests (2 new + 1 replied) → inbox tabs read `New 3, Replied 1, Closed 0, All 4`.
+- Clicked second row → "Mark replied" → DB updated, counts re-balanced to `New 2, Replied 2`, detail pill turned green.
+- Internal note "Sent quote $4k — waiting for sign-off" saved; "Saved" indicator appeared.
+- Filtered to Replied tab → exactly 2 rows shown, including the just-flipped one.
+- Backend: anonymous GET returns 401; non-admin would get 403 (gated by `ADMIN_EMAILS`); admin token returns the right shape (`{items, counts, total}`).
+
 ### "Request This" intake modal — Done-For-You lead capture (Feb 2026)
 The "Request This" CTA on Skincare Product Promo (introduced last task) was wired to the same login/dashboard handler. Replaced with a real, focused lead-capture flow:
 

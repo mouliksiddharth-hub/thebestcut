@@ -8,7 +8,7 @@ import TemplateRequestModal from "../components/TemplateRequestModal";
 /**
  * Group classification rules (matches Landing page):
  *  - SELF-SERVE    → Brand Awareness only           (user generates themselves)
- *  - DONE FOR YOU  → Skincare Product Promo only    (user requests, we deliver)
+ *  - DONE FOR YOU  → Skincare + Cinematic + Product Showcase (user requests, we deliver)
  *  - COMING SOON   → any template with is_live=false (was "Agency Access Only")
  *  - Generators (route set) → unlabeled, sit between DONE FOR YOU and COMING SOON
  */
@@ -19,9 +19,10 @@ const GROUP_LABELS = {
   tools: "",
   coming_soon: "Coming Soon",
 };
+const DONE_FOR_YOU_IDS = new Set(["ugc_with_product", "cinematic_promo", "product_showcase"]);
 function classify(template) {
   if (template.template_id === "ugc_without_product") return "self_serve";
-  if (template.template_id === "ugc_with_product") return "done_for_you";
+  if (template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)) return "done_for_you";
   if (template.route) return "tools";
   if (template.is_live === false) return "coming_soon";
   return "tools";
@@ -37,12 +38,10 @@ export default function Templates() {
 
   // Local video files - same as landing page
   const templateVideos = {
-    ugc_with_product: {
-      url: "/videos/with_product.mp4?v=6"
-    },
-    ugc_without_product: {
-      url: "/videos/without_product.mp4?v=6"
-    }
+    ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
+    ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+    cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=1" },
+    product_showcase: { url: "/videos/product_showcase.mp4?v=1" },
   };
 
   useEffect(() => {
@@ -112,7 +111,7 @@ export default function Templates() {
             const groupLabel = GROUP_LABELS[group];
             const isFirstInGroup = groupLabel && !seen.has(group);
             if (isFirstInGroup) seen.add(group);
-            const isSkincare = template.template_id === "ugc_with_product";
+            const isRequestable = group === "done_for_you";
             const isComingSoon = group === "coming_soon";
 
             return (
@@ -198,16 +197,16 @@ export default function Templates() {
                   {isLive ? (
                     <button
                       onClick={() => {
-                        if (isSkincare) {
+                        if (isRequestable) {
                           setRequestModal({ templateId: template.template_id, templateLabel: template.name });
                         } else {
                           navigate(template.route || `/create/${template.template_id}`);
                         }
                       }}
                       className="btn-primary w-full text-sm py-3"
-                      data-testid={isSkincare ? `request-${template.template_id}` : `use-${template.template_id}`}
+                      data-testid={isRequestable ? `request-${template.template_id}` : `use-${template.template_id}`}
                     >
-                      {isSkincare ? "Request This" : isGenerator ? "Open Generator" : "Use This Template"}
+                      {isRequestable ? "Request This" : isGenerator ? "Open Generator" : "Use This Template"}
                     </button>
                   ) : (
                     <button
