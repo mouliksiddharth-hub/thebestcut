@@ -5,6 +5,7 @@ import Marquee from "react-fast-marquee";
 import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
 import { useAuth } from "../App";
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 import TemplateRequestModal from "../components/TemplateRequestModal";
 
 const MARQUEE_IMAGES = [
@@ -445,7 +446,26 @@ export default function LandingPage() {
 
   const toggleMute = (id) => {
     const v = videoRefs.current[id];
-    if (v) { v.muted = !v.muted; setMuted(p => ({ ...p, [id]: v.muted })); }
+    if (!v) return;
+    const willUnmute = v.muted; // about to flip to playing-with-audio
+    if (willUnmute) {
+      // Enforce single-audio: mute every other tracked video first.
+      Object.entries(videoRefs.current).forEach(([otherId, el]) => {
+        if (otherId !== id && el && !el.muted) {
+          el.muted = true;
+        }
+      });
+      v.muted = false;
+      setMuted((p) => {
+        const next = {};
+        Object.keys(p).forEach((k) => { next[k] = true; });
+        next[id] = false;
+        return next;
+      });
+    } else {
+      v.muted = true;
+      setMuted((p) => ({ ...p, [id]: true }));
+    }
   };
 
   return (
@@ -547,9 +567,10 @@ export default function LandingPage() {
                       <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
                         <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center gap-2">
                           <button onClick={() => toggleMute(t.id)}
-                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg border-0"
+                            aria-label={muted[t.id] ? "Unmute video" : "Mute video"}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/75 backdrop-blur-md border-0 transition-colors"
                             data-testid={`mute-${t.id}`}>
-                            {muted[t.id] ? "Unmute" : "Mute"}
+                            {muted[t.id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                           </button>
                           <button onClick={handleStart}
                             className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
@@ -590,9 +611,10 @@ export default function LandingPage() {
                       <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
                         <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center gap-2">
                           <button onClick={() => toggleMute(t.id)}
-                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg border-0"
+                            aria-label={muted[t.id] ? "Unmute video" : "Mute video"}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/75 backdrop-blur-md border-0 transition-colors"
                             data-testid={`mute-${t.id}`}>
-                            {muted[t.id] ? "Unmute" : "Mute"}
+                            {muted[t.id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                           </button>
                           <button onClick={() => setRequestModal({ templateId: t.id, templateLabel: t.label })}
                             className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
@@ -852,20 +874,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FOOTER ─── */}
-      <footer className="border-t border-black/[0.06] py-12 px-6">
-        <div className="max-w-[1400px] mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
-            <span className="text-sm font-bold tracking-tight">The Best Cut</span>
-          </div>
-          <p className="text-xs text-[#141414]/40">&copy; {new Date().getFullYear()} The Best Cut. All rights reserved.</p>
-          <div className="flex items-center gap-6">
-            <a href="/terms" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Terms</a>
-            <a href="/privacy" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Privacy</a>
-            <a href="/contact" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Contact</a>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
 
       <TemplateRequestModal
         open={!!requestModal}
