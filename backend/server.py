@@ -194,8 +194,6 @@ TEMPLATES = [
         "is_live": True,
         "phase": 1,
         "best_for": "E-commerce, D2C, consumer goods",
-        "duration_seconds": 30,
-        "duration_locked": True,
         "credits_cost": 2000,
         "category": "done_for_you"
     },
