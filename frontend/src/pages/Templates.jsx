@@ -19,7 +19,7 @@ const GROUP_LABELS = {
   tools: "",
   coming_soon: "Coming Soon",
 };
-const DONE_FOR_YOU_IDS = new Set(["ugc_with_product", "cinematic_promo", "product_showcase"]);
+const DONE_FOR_YOU_IDS = new Set(["ugc_with_product", "cinematic_promo"]);
 function classify(template) {
   if (template.template_id === "ugc_without_product") return "self_serve";
   if (template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)) return "done_for_you";

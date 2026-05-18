@@ -1,14 +1,15 @@
 import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { 
-  Play, Plus, Video, Clock, Zap, Settings, LogOut, 
-  ChevronRight, Folder, CreditCard, TrendingUp, Trash2, Building2
+import {
+  Plus, Video, Clock, Zap, Settings, TrendingUp,
+  ChevronRight, Folder, Trash2
 } from "lucide-react";
 import { useAuth, api } from "../App";
+import DashboardLayout from "../components/DashboardLayout";
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null);
@@ -84,109 +85,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-white">
-      {/* Sidebar */}
-      <aside className="fixed left-0 top-0 bottom-0 w-64 bg-[#f2f1ee] border-r border-black/[0.06] hidden lg:block">
-        <div className="p-6">
-          <Link to="/" className="flex items-center gap-1">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-10 h-10 object-contain" />
-            <span className="text-xl font-bold tracking-tight">The Best Cut</span>
-          </Link>
-        </div>
-
-        <nav className="px-4 space-y-2">
-          <Link 
-            to="/dashboard" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg bg-[#E63946]/10 text-[#E63946]"
-            data-testid="nav-dashboard"
-          >
-            <TrendingUp className="w-5 h-5" />
-            Dashboard
-          </Link>
-          <Link 
-            to="/templates" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors"
-            data-testid="nav-templates"
-          >
-            <Video className="w-5 h-5" />
-            Templates
-          </Link>
-          <Link 
-            to="/library" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors"
-            data-testid="nav-library"
-          >
-            <Folder className="w-5 h-5" />
-            Media Library
-          </Link>
-          <Link 
-            to="/pricing" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors"
-            data-testid="nav-pricing"
-          >
-            <CreditCard className="w-5 h-5" />
-            Upgrade Plan
-          </Link>
-          <Link 
-            to="/account" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors"
-            data-testid="nav-account"
-          >
-            <Settings className="w-5 h-5" />
-            Account
-          </Link>
-          <Link 
-            to="/agency" 
-            className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-[#141414] hover:text-white transition-colors mt-4 border border-black/[0.06]"
-            data-testid="nav-agency-mode"
-          >
-            <Building2 className="w-5 h-5" />
-            Agency Mode
-          </Link>
-        </nav>
-
-        <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-black/[0.06]">
-          <div className="flex items-center gap-3 px-4 py-3">
-            <img 
-              src={user?.picture || "https://via.placeholder.com/40"} 
-              alt={user?.name}
-              className="w-10 h-10 rounded-full"
-            />
-            <div className="flex-1 min-w-0">
-              <p className="font-medium truncate">{user?.name}</p>
-              <p className="text-sm text-[#141414b2] truncate">{user?.email}</p>
-            </div>
-          </div>
-          <button 
-            onClick={logout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors mt-2"
-            data-testid="logout-btn"
-          >
-            <LogOut className="w-5 h-5" />
-            Sign Out
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="lg:ml-64 min-h-screen">
-        {/* Mobile Header */}
-        <header className="lg:hidden fixed top-0 left-0 right-0 z-50 glass px-4 py-4">
-          <div className="flex items-center justify-between">
-            <Link to="/" className="flex items-center gap-1">
-              <img src="/logo-black.svg" alt="The Best Cut" className="w-8 h-8 object-contain" />
-              <span className="font-bold">The Best Cut</span>
-            </Link>
-            <Link to="/account">
-              <img 
-                src={user?.picture || "https://via.placeholder.com/32"} 
-                alt={user?.name}
-                className="w-8 h-8 rounded-full"
-              />
-            </Link>
-          </div>
-        </header>
-
+    <DashboardLayout>
         <div className="p-6 lg:p-10 pt-20 lg:pt-10">
           {/* Welcome Section */}
           <div className="mb-10 flex items-end justify-between gap-4 flex-wrap">
@@ -374,7 +273,6 @@ export default function Dashboard() {
             </Link>
           </div>
         </nav>
-      </main>
 
       {/* Delete Confirmation Modal */}
       {confirmDelete && (
@@ -402,6 +300,6 @@ export default function Dashboard() {
           </div>
         </div>
       )}
-    </div>
+    </DashboardLayout>
   );
 }

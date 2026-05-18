@@ -269,10 +269,9 @@ TEMPLATES = [
         "description": "Hero product shots with cinematic framing and lighting",
         "example_video_url": "",
         "example_thumbnail_url": "",
-        "is_live": True,
+        "is_live": False,
         "phase": 2,
-        "best_for": "Premium products, launches",
-        "category": "done_for_you"
+        "best_for": "Premium products, launches"
     },
     {
         "template_id": "comparison_ad",

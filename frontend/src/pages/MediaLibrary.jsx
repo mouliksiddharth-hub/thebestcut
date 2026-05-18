@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { 
-  ArrowLeft, Download, Trash2, Play, Clock, 
+import { useNavigate } from "react-router-dom";
+import {
+  Download, Trash2, Play, Clock,
   Video, Filter, AlertTriangle
 } from "lucide-react";
 import { api } from "../App";
+import DashboardLayout from "../components/DashboardLayout";
 
 export default function MediaLibrary() {
   const navigate = useNavigate();
@@ -70,25 +71,18 @@ export default function MediaLibrary() {
   }
 
   return (
-    <div className="min-h-screen bg-white">
+    <DashboardLayout>
       {/* Header */}
-      <header className="fixed top-0 left-0 right-0 z-50 glass">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button 
-            onClick={() => navigate("/dashboard")}
-            className="p-2 rounded-lg hover:bg-black/[0.06] transition-colors"
-            data-testid="back-btn"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+      <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-xl border-b border-black/[0.06] lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none">
+        <div className="max-w-7xl mx-auto px-6 py-5 lg:py-8 flex items-center gap-4 pt-20 lg:pt-8">
           <div className="flex-1">
-            <h1 className="text-xl font-bold">Media Library</h1>
-            <p className="text-sm text-[#141414b2]">{videos.length} videos</p>
+            <h1 className="text-2xl lg:text-3xl font-bold tracking-tight">Media Library</h1>
+            <p className="text-sm text-[#141414b2]">{videos.length} video{videos.length === 1 ? "" : "s"}</p>
           </div>
         </div>
       </header>
 
-      <main className="pt-24 pb-10 px-6 max-w-7xl mx-auto">
+      <div className="px-6 pb-10 max-w-7xl mx-auto">
         {/* Filters */}
         {templates.length > 0 && (
           <div className="flex items-center gap-4 mb-8 overflow-x-auto pb-2">
@@ -218,7 +212,7 @@ export default function MediaLibrary() {
             </button>
           </div>
         )}
-      </main>
+      </div>
 
       {/* Delete Confirmation Modal */}
       {confirmDelete && (
@@ -246,6 +240,6 @@ export default function MediaLibrary() {
           </div>
         </div>
       )}
-    </div>
+    </DashboardLayout>
   );
 }
