@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 import TemplateRequestModal from "../components/TemplateRequestModal";
 
 /**
@@ -233,6 +234,7 @@ export default function Templates() {
         templateLabel={requestModal?.templateLabel}
         source="templates_page"
       />
+      <SiteFooter />
     </div>
   );
 }

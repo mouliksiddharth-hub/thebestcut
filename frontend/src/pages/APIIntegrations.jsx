@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Loader } from "lucide-react";
+import { CheckCircle2, Loader } from "lucide-react";
 import { api } from "../App";
+import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 
 export default function APIIntegrations() {
-  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [sending, setSending] = useState(false);
@@ -21,17 +21,9 @@ export default function APIIntegrations() {
 
   return (
     <div className="min-h-screen bg-white flex flex-col" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-b border-black/[0.06]">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button onClick={() => navigate("/")} className="p-2 rounded-lg hover:bg-black/[0.04]" data-testid="back-btn"><ArrowLeft className="w-5 h-5" /></button>
-          <div className="flex items-center gap-2">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
-            <span className="text-sm font-bold">The Best Cut</span>
-          </div>
-        </div>
-      </header>
+      <SiteNav />
 
-      <main className="flex-1 flex items-center justify-center px-6 pt-20 -mt-16">
+      <main className="flex-1 flex items-center justify-center px-6 pt-28 pb-12">
         <div className="bg-[#141414] rounded-2xl p-16 text-center text-white w-full max-w-2xl">
           <h2 className="text-4xl font-black mb-4">Request API Access</h2>
           <p className="text-base text-white/60 mb-10 max-w-lg mx-auto leading-relaxed">
@@ -58,6 +50,7 @@ export default function APIIntegrations() {
           )}
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

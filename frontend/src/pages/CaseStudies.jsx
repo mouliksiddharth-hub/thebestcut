@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, TrendingUp, Clock, Zap, BarChart3 } from "lucide-react";
 
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 const CASE_STUDIES = [
   {
     category: "E-commerce & D2C",
@@ -155,6 +156,7 @@ export default function CaseStudies() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

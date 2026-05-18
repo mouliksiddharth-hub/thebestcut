@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Zap, Building2, Crown } from "lucide-react";
 import { api, useAuth } from "../App";
 
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 const PLANS = [
   {
     id: "starter",
@@ -204,6 +205,7 @@ export default function Pricing() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

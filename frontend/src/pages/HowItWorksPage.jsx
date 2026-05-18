@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Film, Users, LayoutGrid, Clapperboard, Video, Truck, Lock, Check } from "lucide-react";
 
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 const PIPELINE = [
   {
     num: "01", title: "Brief", icon: Film, color: "#E63946", agencyOnly: false,
@@ -149,6 +150,7 @@ export default function HowItWorksPage() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

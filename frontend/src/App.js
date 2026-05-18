@@ -14,12 +14,11 @@ import Pricing from "./pages/Pricing";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import Account from "./pages/Account";
 import Contact from "./pages/Contact";
-import HowItWorks from "./pages/HowItWorks";
+import HowItWorksPage from "./pages/HowItWorksPage";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
 import UseCases from "./pages/UseCases";
 import ROICalculatorPage from "./pages/ROICalculatorPage";
-import HowItWorksPage from "./pages/HowItWorksPage";
 import CaseStudies from "./pages/CaseStudies";
 import APIIntegrations from "./pages/APIIntegrations";
 import ScriptGenerator from "./pages/ScriptGenerator";
@@ -428,7 +427,6 @@ function AppRouter() {
       <Route path="/how-it-works" element={<HowItWorksPage />} />
       <Route path="/case-studies" element={<CaseStudies />} />
       <Route path="/integrations" element={<APIIntegrations />} />
-      <Route path="/how-it-works" element={<HowItWorks />} />
       <Route
         path="/dashboard"
         element={

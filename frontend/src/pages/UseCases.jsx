@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ShoppingBag, Smartphone, Megaphone, Building2, Globe, ArrowRight } from "lucide-react";
 
 import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 const USE_CASES = [
   {
     icon: ShoppingBag, title: "E-commerce & D2C", color: "#E63946",
@@ -116,6 +117,7 @@ export default function UseCases() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }
