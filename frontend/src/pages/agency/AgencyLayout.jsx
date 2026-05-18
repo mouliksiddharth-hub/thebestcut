@@ -186,45 +186,48 @@ export default function AgencyLayout() {
         {/* Sidebar */}
         <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#f2f1ee] border-r border-black/[0.06] transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static lg:flex-shrink-0`}>
           <div className="flex flex-col h-full">
-            <div className="p-5 border-b border-black/[0.06]">
-              <div className="flex items-center gap-2">
-                <Link to="/agency" className="flex items-center gap-2 min-w-0 flex-1">
-                  <div className="w-8 h-8 bg-[#E63946] rounded-lg flex items-center justify-center flex-shrink-0">
-                    <span className="text-white font-bold text-sm">TB</span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    {editingName ? (
-                      <input
-                        autoFocus
-                        value={draftName}
-                        onChange={e => setDraftName(e.target.value)}
-                        onClick={e => e.preventDefault()}
-                        onKeyDown={e => {
-                          if (e.key === "Enter") { e.preventDefault(); saveAgencyName(); }
-                          if (e.key === "Escape") { e.preventDefault(); setEditingName(false); }
-                        }}
-                        onBlur={saveAgencyName}
-                        disabled={savingName}
-                        className="w-full text-sm font-bold bg-white border border-[#E63946]/50 rounded px-1.5 py-0.5 outline-none focus:border-[#E63946]"
-                        data-testid="agency-rename-input"
-                      />
-                    ) : (
-                      <p className="font-bold text-sm leading-tight truncate" data-testid="agency-name-display">
-                        {agency?.name || "Agency"}
-                      </p>
+            <div className="p-6">
+              <Link to="/dashboard" className="flex items-center gap-1" data-testid="agency-sidebar-brand">
+                <img src="/logo-black.svg" alt="The Best Cut" className="w-10 h-10 object-contain" />
+                <span className="text-xl font-bold tracking-tight">The Best Cut</span>
+              </Link>
+            </div>
+
+            {/* Agency name + inline rename — secondary line so brand stays consistent across modes */}
+            <div className="px-6 pb-4 -mt-2">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#141414]/40 mb-1">Agency Mode</p>
+              <div className="flex items-center gap-1.5">
+                {editingName ? (
+                  <input
+                    autoFocus
+                    value={draftName}
+                    onChange={e => setDraftName(e.target.value)}
+                    onClick={e => e.preventDefault()}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") { e.preventDefault(); saveAgencyName(); }
+                      if (e.key === "Escape") { e.preventDefault(); setEditingName(false); }
+                    }}
+                    onBlur={saveAgencyName}
+                    disabled={savingName}
+                    className="w-full text-sm font-bold bg-white border border-[#E63946]/50 rounded px-1.5 py-0.5 outline-none focus:border-[#E63946]"
+                    data-testid="agency-rename-input"
+                  />
+                ) : (
+                  <>
+                    <p className="text-sm font-semibold truncate flex-1" data-testid="agency-name-display">
+                      {agency?.name || "Agency"}
+                    </p>
+                    {canRenameAgency && (
+                      <button
+                        onClick={() => { setDraftName(agency?.name || ""); setEditingName(true); }}
+                        className="p-1 rounded-md hover:bg-black/[0.06] text-[#141414b2] hover:text-[#141414] flex-shrink-0"
+                        title="Rename agency"
+                        data-testid="agency-rename-btn"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                     )}
-                    <p className="text-[#141414b2] text-xs">Agency Mode</p>
-                  </div>
-                </Link>
-                {canRenameAgency && !editingName && (
-                  <button
-                    onClick={() => { setDraftName(agency?.name || ""); setEditingName(true); }}
-                    className="p-1 rounded-md hover:bg-black/[0.06] text-[#141414b2] hover:text-[#141414] flex-shrink-0"
-                    title="Rename agency"
-                    data-testid="agency-rename-btn"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
+                  </>
                 )}
                 {editingName && (
                   <button
@@ -240,16 +243,16 @@ export default function AgencyLayout() {
               </div>
             </div>
 
-            <nav className="flex-1 p-3 space-y-1">
+            <nav className="flex-1 px-4 space-y-2">
               {navItems.map(item => (
                 <Link
                   key={item.path}
                   to={item.path}
                   onClick={() => setSidebarOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                  className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                     isActive(item)
                       ? "bg-[#E63946]/10 text-[#E63946]"
-                      : "text-[#141414b2] hover:text-[#141414] hover:bg-black/[0.04]"
+                      : "text-[#141414b2] hover:bg-black/[0.04]"
                   }`}
                   data-testid={`nav-${item.label.toLowerCase()}`}
                 >
@@ -257,36 +260,38 @@ export default function AgencyLayout() {
                   {item.label}
                 </Link>
               ))}
-            </nav>
-
-            <div className="px-3 pb-1">
               <Link
                 to="/dashboard"
-                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[#141414b2] hover:text-[#141414] hover:bg-black/[0.04] transition-colors border border-black/[0.06]"
+                className="flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-[#141414] hover:text-white transition-colors mt-4 border border-black/[0.06]"
                 data-testid="nav-user-dashboard"
               >
                 <TrendingUp className="w-5 h-5" />
                 User Dashboard
               </Link>
-            </div>
+            </nav>
 
-            <div className="p-3 border-t border-black/[0.06]">
-              <div className="flex items-center gap-3 px-3 py-2">
+            <div className="p-4 border-t border-black/[0.06]">
+              <div className="flex items-center gap-3 px-4 py-3">
                 {user.picture ? (
-                  <img src={user.picture} alt="" className="w-8 h-8 rounded-full" />
+                  <img src={user.picture} alt="" className="w-10 h-10 rounded-full" />
                 ) : (
-                  <div className="w-8 h-8 bg-[#E63946]/20 rounded-full flex items-center justify-center text-[#E63946] text-sm font-bold">
+                  <div className="w-10 h-10 bg-[#E63946]/20 rounded-full flex items-center justify-center text-[#E63946] text-sm font-bold">
                     {user.name?.[0] || "U"}
                   </div>
                 )}
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{user.name}</p>
-                  <p className="text-xs text-[#141414b2] truncate">{agencyRole}</p>
+                  <p className="font-medium truncate">{user.name}</p>
+                  <p className="text-sm text-[#141414b2] truncate">{agencyRole}</p>
                 </div>
-                <button onClick={logout} className="text-[#141414b2] hover:text-[#141414]" data-testid="agency-logout-btn">
-                  <LogOut className="w-4 h-4" />
-                </button>
               </div>
+              <button
+                onClick={logout}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-[#141414b2] hover:bg-black/[0.04] transition-colors mt-2"
+                data-testid="agency-logout-btn"
+              >
+                <LogOut className="w-5 h-5" />
+                Sign Out
+              </button>
             </div>
           </div>
         </aside>
