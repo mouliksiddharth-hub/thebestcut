@@ -1,9 +1,15 @@
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function Terms() {
   return (
     <div className="min-h-screen bg-white flex flex-col" style={{ fontFamily: "'Inter', sans-serif" }} data-testid="terms-page">
+      <SEO
+        title="Terms of Service"
+        description="Terms of service for The Best Cut platform — accounts, credits, intellectual property and acceptable use."
+        path="/terms"
+      />
       <SiteNav />
 
       <main className="flex-1 pt-28 pb-20 px-6">

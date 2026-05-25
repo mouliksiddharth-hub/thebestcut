@@ -46,6 +46,7 @@
     "react-day-picker": "8.10.1",
     "react-dom": "^19.0.0",
     "react-fast-marquee": "^1.6.5",
+    "react-helmet-async": "^3.0.0",
     "react-hook-form": "^7.56.2",
     "react-razorpay": "^3.0.1",
     "react-resizable-panels": "^3.0.1",

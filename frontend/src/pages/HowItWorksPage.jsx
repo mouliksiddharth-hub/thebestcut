@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Film, Users, LayoutGrid, Clapperboard, Video, Tr
 
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 const PIPELINE = [
   {
     num: "01", title: "Brief", icon: Film, color: "#E63946", agencyOnly: false,
@@ -71,6 +72,11 @@ export default function HowItWorksPage() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="How it works — from brief to finished ad in minutes"
+        description="A walkthrough of the AI pipeline: script generation, character casting, storyboard panels and rendered ad video — all in one workflow."
+        path="/how-it-works"
+      />
       <SiteNav />
 
       <main className="pt-20 pb-20 px-6">

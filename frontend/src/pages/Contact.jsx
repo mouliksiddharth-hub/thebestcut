@@ -3,6 +3,7 @@ import { Mail, Send, CheckCircle, Loader } from "lucide-react";
 import { useAuth, api } from "../App";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function Contact() {
   const { user } = useAuth();
@@ -36,6 +37,11 @@ export default function Contact() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="Contact — talk to the team"
+        description="Questions about pricing, partnerships, or custom ad pipelines? Drop us a line and we'll get back within 24 hours."
+        path="/contact"
+      />
       <SiteNav />
 
       <main className="pt-28 pb-20 px-6">

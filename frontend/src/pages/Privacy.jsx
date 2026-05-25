@@ -1,9 +1,15 @@
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function Privacy() {
   return (
     <div className="min-h-screen bg-white flex flex-col" style={{ fontFamily: "'Inter', sans-serif" }} data-testid="privacy-page">
+      <SEO
+        title="Privacy Policy"
+        description="How The Best Cut collects, uses and protects your data — accounts, generated content, payments and analytics."
+        path="/privacy"
+      />
       <SiteNav />
 
       <main className="flex-1 pt-28 pb-20 px-6">

@@ -3,6 +3,7 @@ import { CheckCircle2, Loader } from "lucide-react";
 import { api } from "../App";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function APIIntegrations() {
   const [email, setEmail] = useState("");
@@ -21,6 +22,11 @@ export default function APIIntegrations() {
 
   return (
     <div className="min-h-screen bg-white flex flex-col" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="API & integrations — plug The Best Cut into your stack"
+        description="REST API access, Slack, Razorpay, Google OAuth and webhook integrations to wire ad generation into your existing tools."
+        path="/integrations"
+      />
       <SiteNav />
 
       <main className="flex-1 flex items-center justify-center px-6 pt-28 pb-12">

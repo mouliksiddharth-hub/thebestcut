@@ -4,6 +4,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 import TemplateRequestModal from "../components/TemplateRequestModal";
 
 /**
@@ -81,6 +82,11 @@ export default function Templates() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
+        <SEO
+          title="Templates — Self-Serve, Done-For-You and more"
+          description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
+          path="/templates"
+        />
         <div className="spinner"></div>
       </div>
     );
@@ -88,6 +94,11 @@ export default function Templates() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO
+        title="Templates — Self-Serve, Done-For-You and more"
+        description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
+        path="/templates"
+      />
       <SiteNav />
 
       <main className="pt-24 pb-10 px-6 max-w-7xl mx-auto">

@@ -3,6 +3,7 @@ import { ArrowLeft, ShoppingBag, Smartphone, Megaphone, Building2, Globe, ArrowR
 
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 const USE_CASES = [
   {
     icon: ShoppingBag, title: "E-commerce & D2C", color: "#E63946",
@@ -71,6 +72,11 @@ export default function UseCases() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="Use cases — who builds with The Best Cut"
+        description="E-commerce brands, performance agencies, indie creators and SaaS marketers shipping faster ads with AI scripts, characters and storyboards."
+        path="/use-cases"
+      />
       <SiteNav />
 
       <main className="pt-20 pb-20 px-6">

@@ -6,6 +6,7 @@ import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, 
 import { useAuth } from "../App";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 import TemplateRequestModal from "../components/TemplateRequestModal";
 
 const MARQUEE_IMAGES = [
@@ -469,6 +470,41 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-white text-[#141414]" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="AI-powered ad video generation"
+        description="Generate scroll-stopping ad videos in minutes. AI scripts, hyper-realistic characters and shot-ready storyboards — built for brands, agencies and creators."
+        path="/"
+        jsonLd={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What is The Best Cut?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "The Best Cut is an AI-powered ad video platform that turns a brief into a finished ad — scripts, characters, storyboards and rendered video — in minutes."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How long does it take to make an ad?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Most ads render in 5–10 minutes. Done-For-You templates (Skincare, Cinematic) are delivered by our team within 24 hours of the request."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Do I keep commercial rights to the videos?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes — you own full commercial rights to every video, script, character and storyboard generated on the platform."
+              }
+            }
+          ]
+        }}
+      />
 
       {/* ─── NAV ─── */}
       <SiteNav />

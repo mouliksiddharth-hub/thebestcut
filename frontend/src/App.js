@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, createContext, useContext, useRef } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { HelmetProvider } from "react-helmet-async";
 import axios from "axios";
 
 // Pages
@@ -435,7 +436,7 @@ function AppRouter() {
       />
       <Route
         path="/templates"
-        element={<ProtectedRoute><Templates /></ProtectedRoute>}
+        element={<Templates />}
       />
       <Route
         path="/create/:templateId"
@@ -512,11 +513,13 @@ function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRouter />
-      </AuthProvider>
-    </BrowserRouter>
+    <HelmetProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppRouter />
+        </AuthProvider>
+      </BrowserRouter>
+    </HelmetProvider>
   );
 }
 

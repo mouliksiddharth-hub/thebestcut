@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { DollarSign, Zap, ArrowRight } from "lucide-react";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function ROICalculatorPage() {
   const navigate = useNavigate();
@@ -23,6 +24,11 @@ export default function ROICalculatorPage() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="ROI calculator — see your savings"
+        description="Compare traditional ad-shoot costs vs The Best Cut. Plug in your spend, see your monthly savings and the time you reclaim per campaign."
+        path="/roi-calculator"
+      />
       <SiteNav />
 
       <main className="pt-28 pb-20 px-6">

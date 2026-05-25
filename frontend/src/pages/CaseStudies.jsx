@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, TrendingUp, Clock, Zap, BarChart3 } from "lucide
 
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 const CASE_STUDIES = [
   {
     category: "E-commerce & D2C",
@@ -91,6 +92,11 @@ export default function CaseStudies() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="Case studies — real teams shipping faster ads"
+        description="See how D2C brands, agencies and creators cut ad production time from weeks to minutes with The Best Cut's AI video workflow."
+        path="/case-studies"
+      />
       <SiteNav />
 
       <main className="pt-20 pb-20 px-6">

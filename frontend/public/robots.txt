@@ -1,0 +1,28 @@
+# https://thebestcut.com/robots.txt
+# Allow all good bots, disallow the auth callback / app-only routes.
+
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /account
+Disallow: /library
+Disallow: /agency
+Disallow: /admin
+Disallow: /auth-callback
+Disallow: /api/
+
+# Spammy AI scrapers we don't want training on the site copy
+User-agent: GPTBot
+Disallow: /
+User-agent: ClaudeBot
+Disallow: /
+User-agent: CCBot
+Disallow: /
+User-agent: Google-Extended
+Disallow: /
+User-agent: anthropic-ai
+Disallow: /
+User-agent: PerplexityBot
+Disallow: /
+
+Sitemap: https://thebestcut.com/sitemap.xml

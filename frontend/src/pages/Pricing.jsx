@@ -5,6 +5,7 @@ import { api, useAuth } from "../App";
 
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 const PLANS = [
   {
     id: "starter",
@@ -93,6 +94,11 @@ export default function Pricing() {
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="Pricing — credits, plans and Human Writer add-ons"
+        description="Simple credit-based pricing for AI ad video generation. Free starter credits, monthly top-ups, and a ₹1,999 Human Writer add-on for premium scripts."
+        path="/pricing"
+      />
       <SiteNav />
 
       <main className="pt-20 pb-20 px-6">
