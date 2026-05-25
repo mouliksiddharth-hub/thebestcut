@@ -1,5 +1,5 @@
 """
-Drop-in replacement for emergentintegrations.llm.chat using direct Gemini API.
+Drop-in replacement for an LLM SDK using direct Gemini API.
 
 Exposes LlmChat, UserMessage, ImageContent classes with the same interface
 used throughout the codebase, but always routes to Google Gemini via the
@@ -39,7 +39,7 @@ class UserMessage:
 
 class LlmChat:
     """
-    Thin async wrapper mimicking emergentintegrations.llm.chat.LlmChat.
+    Thin async wrapper with an LlmChat-style interface.
 
     Usage:
         chat = LlmChat(api_key=..., session_id=..., system_message=...)

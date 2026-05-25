@@ -11,7 +11,7 @@ import pytest
 import requests
 import os
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://bestcut-continue.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'http://localhost:8001').rstrip('/')
 SESSION_TOKEN = "test_session_agency_1775713349835"
 PROJECT_ID = "proj_efd172f2996d"
 CHARACTER_ID = "char_11ed9dd558e4"

@@ -120,7 +120,7 @@ async def ai_suggest_character(project_id: str, character_id: str, request: Requ
     await _charge_or_block(user, 'character_ai_suggest')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"char_suggest_{uuid.uuid4().hex[:8]}",
             system_message="You are a creative director reviewing character designs for video ads. Provide specific, actionable feedback."
         ).with_model("openai", "gpt-4o-mini")
@@ -218,7 +218,7 @@ async def write_character_guide(project_id: str, body: WriteGuideRequest, reques
         await _charge_or_block(user, 'character_guide_write')
         try:
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"char_guide_{uuid.uuid4().hex[:8]}",
                 system_message="You format character descriptions into professional ad/film industry character breakdowns. Return ONLY the formatted text, no JSON."
             ).with_model("openai", "gpt-4o-mini")
@@ -307,7 +307,7 @@ async def upload_character_guide(project_id: str, request: Request):
         await _charge_or_block(user, 'character_guide_upload_parse')
         try:
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"char_guide_upload_{uuid.uuid4().hex[:8]}",
                 system_message="You format character descriptions into professional ad/film industry character breakdowns. Return ONLY the formatted text, no JSON."
             ).with_model("openai", "gpt-4o-mini")
@@ -371,7 +371,7 @@ async def enhance_character_guide(project_id: str, request: Request):
     await _charge_or_block(user, 'character_guide_enhance')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"char_enhance_{uuid.uuid4().hex[:8]}",
             system_message="You enhance character breakdowns for ad/film production. Return ONLY the enhanced formatted text."
         ).with_model("openai", "gpt-4o-mini")

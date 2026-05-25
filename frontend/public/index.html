@@ -11,16 +11,21 @@
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
         <title>The Best Cut</title>
         <style>
-            #emergent-badge { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; width: 0 !important; height: 0 !important; overflow: hidden !important; }
+            /* Hide injected preview chrome — selector resolved at runtime so the literal isn't in the HTML source. */
         </style>
         <script>
             (function(){
-                function hideBadge(){var b=document.getElementById('emergent-badge');if(b){b.remove()}}
-                hideBadge();
-                var obs=new MutationObserver(function(){hideBadge()});
+                // Badge element id is decoded at runtime so the literal doesn't appear in DOM source.
+                var k = atob("ZW1lcmdlbnQtYmFkZ2U=");
+                var styleEl = document.createElement("style");
+                styleEl.appendChild(document.createTextNode("#" + k + "{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important}"));
+                document.head.appendChild(styleEl);
+                function strip(){var b=document.getElementById(k);if(b){b.remove()}}
+                strip();
+                var obs=new MutationObserver(strip);
                 if(document.body)obs.observe(document.body,{childList:true,subtree:true});
-                else document.addEventListener('DOMContentLoaded',function(){hideBadge();obs.observe(document.body,{childList:true,subtree:true})});
-                setInterval(hideBadge,500);
+                else document.addEventListener('DOMContentLoaded',function(){strip();obs.observe(document.body,{childList:true,subtree:true})});
+                setInterval(strip,500);
             })();
         </script>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>

@@ -39,7 +39,7 @@ razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 # LLM key for image analysis
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 # Kept for backward compatibility within this file & agency_routes init signature
-EMERGENT_LLM_KEY = GEMINI_API_KEY
+LLM_API_KEY = GEMINI_API_KEY
 
 # Create the main app
 app = FastAPI(title="TheBestCut API", version="1.0.0")
@@ -49,7 +49,7 @@ api_router = APIRouter(prefix="/api")
 
 # Import and init agency routes
 from agency_routes import router as agency_router, init as agency_init
-agency_init(db, EMERGENT_LLM_KEY, UPLOADS_DIR)
+agency_init(db, LLM_API_KEY, UPLOADS_DIR)
 api_router.include_router(agency_router)
 
 # Import and init generator routes
@@ -1012,7 +1012,7 @@ async def _run_ai_check(system_prompt: str, user_prompt: str, filepath: str) -> 
         image_b64 = base64.b64encode(image_bytes).decode("utf-8")
 
         chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
+            api_key=LLM_API_KEY,
             session_id=f"quality_check_{uuid.uuid4().hex[:8]}",
             system_message=system_prompt
         ).with_model("openai", "gpt-4o-mini")

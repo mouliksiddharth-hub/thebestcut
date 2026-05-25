@@ -50,7 +50,7 @@ async def generate_feedback_summary(project_id: str, request: Request):
     await _charge_or_block(user, 'feedback_summary')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"feedback_sum_{uuid.uuid4().hex[:8]}",
             system_message="You summarize project feedback into actionable insights."
         ).with_model("openai", "gpt-4o-mini")
@@ -126,7 +126,7 @@ Your job:
     await _charge_or_block(user, 'pm_chat')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"pm_chat_{project_id}_{uuid.uuid4().hex[:8]}",
             system_message=context
         ).with_model("openai", "gpt-4o-mini")

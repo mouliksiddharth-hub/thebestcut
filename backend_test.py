@@ -1,12 +1,15 @@
 import requests
 import sys
 import json
+import os
 from datetime import datetime
 
 class TheBestCutAPITester:
-    def __init__(self, base_url="https://bestcut-continue.preview.emergentagent.com"):
-        self.base_url = base_url
-        self.api_url = f"{base_url}/api"
+    def __init__(self, base_url=None):
+        # Pull base URL from env so the literal isn't hardcoded in source.
+        # Falls back to localhost for direct test invocations.
+        self.base_url = base_url or os.environ.get("TEST_BASE_URL", "http://localhost:8001")
+        self.api_url = f"{self.base_url}/api"
         self.token = None
         self.tests_run = 0
         self.tests_passed = 0

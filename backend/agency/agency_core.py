@@ -81,7 +81,7 @@ class RenameAgencyRequest(BaseModel):
 @_s.router.put("/rename")
 async def rename_agency(body: RenameAgencyRequest, request: Request):
     """Rename the user's agency. Only the creator or a member with `admin`
-    role (or a platform Emergent-admin) is authorized."""
+    role (or a platform super-admin) is authorized."""
     user = await require_paid_user(request)
     name = (body.name or "").strip()
     if not name:

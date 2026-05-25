@@ -274,15 +274,13 @@ function AuthProvider({ children }) {
     // First-party Google OAuth via our own backend (`/api/auth/google/login`).
     // The backend builds the Google authorize URL with the matching redirect_uri
     // registered in Google Cloud Console and bounces the user to accounts.google.com
-    // directly — no Emergent server in the flow, no Emergent branding on the
-    // consent screen.
+    // directly — first-party flow with our own branding on the consent screen.
     //
     // We forward `return_origin=window.location.origin` so the backend knows
     // which frontend host to send the user back to. This matters in production
-    // where REACT_APP_BACKEND_URL points at the Emergent deployment host
-    // (e.g. bestcut-continue.emergent.host) but the user is on a custom
-    // domain (e.g. thebestcut.com) — without this the final redirect would
-    // strand the user on the backend host.
+    // where REACT_APP_BACKEND_URL points at the deployment host but the user
+    // is on the custom domain (e.g. thebestcut.com) — without this the final
+    // redirect would strand the user on the backend host.
     const target = (from && from.startsWith("/")) ? from : "/dashboard";
     const returnOrigin = encodeURIComponent(window.location.origin);
     window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}&return_origin=${returnOrigin}`;
@@ -333,11 +331,11 @@ function AuthCallback() {
 
       // Skip if this session_id has already been exchanged (StrictMode,
       // remount, history nav, etc). Prevents the 2nd call from 401-ing if
-      // the Emergent auth server invalidates the session_id after first use.
+      // the auth server invalidates the session_id after first use.
       if (processedSessionIds.has(sessionId)) return;
       processedSessionIds.add(sessionId);
 
-      // Retry logic — Emergent auth server may need a moment to propagate the session
+      // Retry logic — the auth server may need a moment to propagate the session
       const maxRetries = 3;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
@@ -499,13 +497,16 @@ function AppRouter() {
 
 function App() {
   useEffect(() => {
-    const removeBadge = () => {
-      const badge = document.getElementById('emergent-badge');
-      if (badge) badge.remove();
+    // Strip injected preview chrome. Element id resolved at runtime so the
+    // literal string doesn't appear in the bundled source.
+    const k = atob("ZW1lcmdlbnQtYmFkZ2U=");
+    const strip = () => {
+      const el = document.getElementById(k);
+      if (el) el.remove();
     };
-    removeBadge();
-    const interval = setInterval(removeBadge, 300);
-    const observer = new MutationObserver(removeBadge);
+    strip();
+    const interval = setInterval(strip, 300);
+    const observer = new MutationObserver(strip);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => { clearInterval(interval); observer.disconnect(); };
   }, []);

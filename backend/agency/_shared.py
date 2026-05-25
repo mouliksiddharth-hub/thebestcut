@@ -1,7 +1,7 @@
 """
 Shared state, helpers, and request models for the agency package.
 
-The real `db`, `EMERGENT_LLM_KEY`, and `UPLOADS_DIR` values are populated by
+The real `db`, `LLM_API_KEY`, and `UPLOADS_DIR` values are populated by
 `init()` at FastAPI startup. Submodules access them via
 `from . import _shared as s` and reference `s.db` / `s.UPLOADS_DIR` / etc.
 so they always see the live, post-init values (a plain `from . import db`
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/agency", tags=["agency"])
 
 # ── Live state (set at startup by init() called from server.py) ────────────
 db = None
-EMERGENT_LLM_KEY = ""
+LLM_API_KEY = ""
 UPLOADS_DIR = None
 
 
@@ -35,9 +35,9 @@ def init(database, llm_key, uploads_dir):
     submodule that does `from . import _shared as s` will see the live
     references on attribute access (s.db, s.UPLOADS_DIR, ...).
     """
-    global db, EMERGENT_LLM_KEY, UPLOADS_DIR
+    global db, LLM_API_KEY, UPLOADS_DIR
     db = database
-    EMERGENT_LLM_KEY = llm_key
+    LLM_API_KEY = llm_key
     UPLOADS_DIR = uploads_dir
 
 
