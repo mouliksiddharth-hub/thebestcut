@@ -193,6 +193,7 @@ class TestBossTalkiesGeneration:
                 "company_website": "https://example.com",
                 "user_video_url": "https://example.com/fake-video.mp4",
                 "user_logo_url": "https://example.com/fake-logo.png",
+                "video_duration": 45,
                 "audio_source": "clone",
                 "clone_sample_url": "https://example.com/fake-sample.mp3",
                 "language": "english",

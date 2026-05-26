@@ -14,6 +14,32 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Boss Talkies tier-based billing — wired (Feb 2026)
+
+**Display** (form header): "Up to 30 seconds · 1,500 credits  ·  Up to 60 seconds · 3,000 credits"
+
+**Real charging logic**:
+- Frontend (`BossTalkies.jsx`) — `readVideoDuration()` helper reads the file's duration via an offscreen `<video>.loadedmetadata` event BEFORE upload. Rejects <5s / >65s files client-side, surfaces a detected-duration + cost preview right below the upload slot. Ships `video_duration` (float seconds) in `input_data`.
+- Backend (`server.py /generations`) — for `template_id == "boss_talkies"`, ignores the flat `credits_cost: 1500` and computes:
+  - `dur <= 30` → 1,500 credits
+  - `30 < dur <= 65` → 3,000 credits
+  - `dur < 5` or `dur > 65` → 400 rejection (no credits charged)
+  - missing `video_duration` → 400 rejection
+- Insufficient-credits flows through the existing global 402 → `<CreditPaywall />` modal (matches Brand Awareness).
+
+**Coverage** — new pytest module `tests/smoke/test_boss_talkies_billing.py` with 9 tests covering:
+- short tier charges 1500 + correct decrement
+- long tier charges 3000 + correct decrement
+- exact 30.0s boundary stays in cheap tier
+- 30.001s flips to expensive tier
+- <5s rejected
+- >65s rejected
+- missing duration rejected
+- user with 2,000 credits can submit short but is 402'd on long
+- admin bypass charges 0 even on the long tier
+
+All **9/9 billing tests green in 1.4s**; full suite **52/52 green in 56s**.
+
 ### Test suite refactor — `/app/tests/smoke_*` → `/app/backend/tests/smoke/` (Feb 2026)
 Consolidated 11 ad-hoc `python3 smoke_*.py` scripts into a single pytest suite under `/app/backend/tests/`. Each smoke script previously copy-pasted its own `seed_user / make_session / load_dotenv / read frontend .env / cleanup` — now factored into shared fixtures in `conftest.py`.
 

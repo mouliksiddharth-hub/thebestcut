@@ -817,6 +817,34 @@ async def create_generation(
 
     cost = int(template.get("credits_cost", 1000))
 
+    # ── Boss Talkies — tiered pricing by video length ──
+    # The form uploads a portrait MP4 (30–60s) and reads its duration via
+    # `<video>.duration` in the browser; we charge ≤30s = 1,500cr,
+    # 30s < d ≤ 60s = 3,000cr. Reject lengths outside the supported range
+    # so users can't submit a 5-minute file and get the cheap rate.
+    if gen_request.template_id == "boss_talkies":
+        dur = gen_request.input_data.get("video_duration") if gen_request.input_data else None
+        if dur is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Video duration missing — please re-upload the talking-head video."
+            )
+        try:
+            dur_f = float(dur)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid video_duration.")
+        if dur_f < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Video is too short. Boss Talkies needs at least 5 seconds of footage."
+            )
+        if dur_f > 65:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Video is {int(dur_f)}s — Boss Talkies caps at 60 seconds. Trim and re-upload."
+            )
+        cost = 1500 if dur_f <= 30 else 3000
+
     # Check credits (admins bypass)
     is_admin = user.email in ADMIN_EMAILS
     if not is_admin and user.credits_remaining < cost:

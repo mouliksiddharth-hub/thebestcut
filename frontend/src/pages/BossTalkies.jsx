@@ -43,6 +43,7 @@ export default function BossTalkies() {
   // Uploaded asset URLs
   const [logoUrl, setLogoUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [videoDuration, setVideoDuration] = useState(null); // seconds — drives tier-pricing
   const [audioUrl, setAudioUrl] = useState("");
   const [cloneSampleUrl, setCloneSampleUrl] = useState("");
 
@@ -66,9 +67,46 @@ export default function BossTalkies() {
     })();
   }, []);
 
+  // Read a local video file's duration via an offscreen `<video>` so we can:
+  //   1. Reject obviously out-of-range files (5–65s) before wasting an upload.
+  //   2. Send `video_duration` to the backend so it can apply tier-pricing
+  //      (≤30s → 1,500cr, 30–60s → 3,000cr).
+  const readVideoDuration = (file) => new Promise((resolve, reject) => {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.onloadedmetadata = () => {
+      const d = v.duration;
+      URL.revokeObjectURL(v.src);
+      if (!isFinite(d) || d <= 0) reject(new Error("Could not read video duration"));
+      else resolve(d);
+    };
+    v.onerror = () => reject(new Error("Invalid video file"));
+    v.src = URL.createObjectURL(file);
+  });
+
   const uploadFile = async (file, kind, slot) => {
     if (!file) return;
     setErrors(prev => ({ ...prev, [slot]: null }));
+
+    // Pre-upload duration check for the talking-head video slot.
+    if (slot === "video") {
+      try {
+        const dur = await readVideoDuration(file);
+        if (dur < 5) {
+          setErrors(prev => ({ ...prev, video: `Video is ${dur.toFixed(1)}s — minimum 5 seconds.` }));
+          return;
+        }
+        if (dur > 65) {
+          setErrors(prev => ({ ...prev, video: `Video is ${dur.toFixed(0)}s — max 60 seconds. Trim and try again.` }));
+          return;
+        }
+        setVideoDuration(dur);
+      } catch (e) {
+        setErrors(prev => ({ ...prev, video: e.message || "Could not read video metadata." }));
+        return;
+      }
+    }
+
     setUploading(prev => ({ ...prev, [slot]: true }));
     try {
       const fd = new FormData();
@@ -116,6 +154,7 @@ export default function BossTalkies() {
         company_website: companyWebsite.trim(),
         user_video_url: videoUrl,
         user_logo_url: logoUrl,
+        video_duration: videoDuration,
         audio_source: reuseVoice ? "existing" : audioSource,
         language: language.trim() || "english",
         country: country.trim() || "India",
@@ -219,9 +258,19 @@ export default function BossTalkies() {
             uploading={uploading.video}
             error={errors.video}
             onUpload={(f) => uploadFile(f, "video", "video")}
-            onClear={() => setVideoUrl("")}
+            onClear={() => { setVideoUrl(""); setVideoDuration(null); }}
             testId="boss-talkies-video"
           />
+          {videoUrl && videoDuration != null && (
+            <p className="text-xs text-[#141414b2] -mt-2" data-testid="boss-talkies-duration-cost">
+              Detected duration: <span className="font-semibold">{Math.round(videoDuration)}s</span>
+              {" · "}This render will cost
+              {" "}
+              <span className="font-semibold text-[#141414]">
+                {(videoDuration <= 30 ? 1500 : 3000).toLocaleString()} credits
+              </span>
+            </p>
+          )}
         </Section>
 
         {/* Audio source */}
