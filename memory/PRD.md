@@ -14,6 +14,56 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Test suite refactor — `/app/tests/smoke_*` → `/app/backend/tests/smoke/` (Feb 2026)
+Consolidated 11 ad-hoc `python3 smoke_*.py` scripts into a single pytest suite under `/app/backend/tests/`. Each smoke script previously copy-pasted its own `seed_user / make_session / load_dotenv / read frontend .env / cleanup` — now factored into shared fixtures in `conftest.py`.
+
+**Shared fixtures** (`conftest.py`)
+- `api_base` / `api` — resolves `REACT_APP_BACKEND_URL`, falls back to localhost.
+- `mongo_db` — sync pymongo handle (replaced Motor for fixture setup to avoid asyncio loop juggling across sync test bodies).
+- `seed_session(credits=N, admin=False)` → mints a throwaway `pytest_<hex>@test.local` user + 24h Bearer token, cleaned up at end-of-test.
+- `admin_token` — module-scoped session for `moulik.siddharth@gmail.com`; never deletes the real user, only the session row.
+- `http` — `requests.Session()`.
+
+**Markers** (`pytest.ini`)
+- `smoke` — all migrated tests (default).
+- `integration` — needs live FastAPI + Mongo (supervisor must be up).
+- `live_n8n` / `live_fal` / `live_gemini` / `live_razorpay` — third-party spend; skipped by default.
+- `slow` — multi-minute (moodboard, character gen).
+
+**Migrated files** (10 new, 1 legacy untouched)
+| New (pytest) | Replaces |
+|---|---|
+| `smoke/test_agency_credit_gate.py` | `smoke_agency_credit_gate.py` |
+| `smoke/test_agency_delete_rename.py` | `smoke_agency_delete_rename.py` |
+| `smoke/test_agency_refactor.py` | `smoke_agency_refactor.py` |
+| `smoke/test_brand_awareness_webhook.py` | `smoke_brand_awareness_webhook.py` |
+| `smoke/test_brand_kits_and_moodboard.py` | `smoke_async_brandkits.py` |
+| `smoke/test_credit_deduction.py` | `smoke_credit_gates.py` |
+| `smoke/test_delivery_polish.py` | `smoke_delivery_polish.py` |
+| `smoke/test_generators.py` | `smoke_generators.py` + `smoke_storyboard_v2.py` |
+| `smoke/test_razorpay_keys.py` | `test_razorpay_keys.py` |
+| `smoke/test_storyboard_two_pass.py` | `smoke_storyboard_two_pass.py` |
+| `test_boss_talkies.py` (existing) | (unchanged, just shares conftest now) |
+
+**Safety improvement**: the original `smoke_credit_gates.py` did `delete_many({"email": admin_email})` to test admin bypass — would have wiped the real admin user. Replaced with read-only before/after credit comparison against the existing admin, using `admin_token` fixture.
+
+**Run subsets** (documented in `/app/backend/tests/README.md`)
+```bash
+# CI default — cheap, deterministic, no third-party spend (~15s, 43 tests)
+pytest tests/smoke tests/test_boss_talkies.py \
+  -m "not slow and not live_n8n and not live_fal and not live_gemini and not live_razorpay"
+
+# Just the n8n webhook check
+pytest tests/smoke -m "live_n8n"
+
+# Full live battery (will spend Gemini + fal credits)
+pytest tests/smoke
+```
+
+**Result**: **43/43 passing in 15s** on the cheap subset. 53 tests collected total; 10 are gated behind `live_*` / `slow` markers.
+
+**Cleanup**: `/app/tests/smoke_*.py`, `/app/tests/test_razorpay_keys.py`, `/app/tests/__init__.py` deleted. `/app/tests/agency_tour.py` (Playwright sketch, separate use case) retained.
+
 ### Branding refresh + Boss Talkies polish (Feb 2026)
 
 **New logo across the entire app** — user-supplied PNG (1076×1016, RGBA, 57KB) saved to `/app/frontend/public/logo.png` AND `/app/frontend/public/logo-black.png`. All component references migrated from `/logo-black.svg` → `/logo-black.png`: `SiteNav`, `SiteFooter`, `DashboardLayout` (×2 instances — sidebar and mobile header), `AgencyLayout`. Manifest + favicon + apple-touch + structured-data `logo` all auto-updated (they already referenced `/logo.png`). Safari pinned-tab `mask-icon` left on the legacy `/logo-black.svg` (one optional Safari-only icon — low priority).

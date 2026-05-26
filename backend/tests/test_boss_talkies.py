@@ -96,7 +96,7 @@ class TestTemplatesCatalog:
         bt = next((t for t in templates if t.get("template_id") == "boss_talkies"), None)
         assert bt is not None, "boss_talkies template missing from /api/templates"
         assert bt.get("category") == "self_serve", f"category={bt.get('category')}"
-        assert bt.get("credits_cost") == 2500, f"credits_cost={bt.get('credits_cost')}"
+        assert bt.get("credits_cost") == 1500, f"credits_cost={bt.get('credits_cost')}"
         assert bt.get("route") == "/create/boss-talkies", f"route={bt.get('route')}"
         assert bt.get("is_live") is True
 
