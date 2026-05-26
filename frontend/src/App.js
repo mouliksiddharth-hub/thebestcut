@@ -25,6 +25,7 @@ import APIIntegrations from "./pages/APIIntegrations";
 import ScriptGenerator from "./pages/ScriptGenerator";
 import CharacterGenerator from "./pages/CharacterGenerator";
 import StoryboardMaker from "./pages/StoryboardMaker";
+import BossTalkies from "./pages/BossTalkies";
 import AdminRequestsInbox from "./pages/AdminRequestsInbox";
 import CreditPaywall from "./components/CreditPaywall";
 import AuthGuard from "./components/AuthGuard";
@@ -445,6 +446,7 @@ function AppRouter() {
       <Route path="/script-generator" element={<ProtectedRoute><ScriptGenerator /></ProtectedRoute>} />
       <Route path="/character-generator" element={<ProtectedRoute><CharacterGenerator /></ProtectedRoute>} />
       <Route path="/storyboard-maker" element={<ProtectedRoute><StoryboardMaker /></ProtectedRoute>} />
+      <Route path="/create/boss-talkies" element={<ProtectedRoute><BossTalkies /></ProtectedRoute>} />
       <Route path="/admin/requests" element={<ProtectedRoute><AdminRequestsInbox /></ProtectedRoute>} />      <Route
         path="/generation/:generationId"
         element={

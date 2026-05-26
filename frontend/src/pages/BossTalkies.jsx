@@ -139,7 +139,7 @@ export default function BossTalkies() {
         input_data,
       });
       await refreshUser?.();
-      navigate(`/generation-progress/${res.data.generation_id}`);
+      navigate(`/generation/${res.data.generation_id}`);
     } catch (e) {
       setErrors({ submit: e.response?.data?.detail || "Couldn't queue your video. Please retry." });
     } finally {

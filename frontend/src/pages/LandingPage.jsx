@@ -620,6 +620,36 @@ export default function LandingPage() {
                   </div>
                 ))}
 
+                {/* ─── SELF-SERVE: Boss Talkies (founder talking-head) ─── */}
+                <div className="flex-shrink-0 w-[260px] snap-center">
+                  <p className="h-4 mb-1.5" aria-hidden="true">&nbsp;</p>
+                  <div
+                    className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16] cursor-pointer"
+                    onClick={() => (user ? navigate("/create/boss-talkies") : login())}
+                    data-testid="landing-card-boss_talkies"
+                  >
+                    <img
+                      src="/templates/boss_talkies.png"
+                      alt="Boss Talkies"
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20 bg-black/20">
+                      <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center">
+                        <button
+                          onClick={(e) => { e.stopPropagation(); user ? navigate("/create/boss-talkies") : login(); }}
+                          className="px-4 py-2 rounded-full text-sm font-medium text-white/95 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
+                          data-testid="try-boss_talkies"
+                        >
+                          Generate
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[14px] font-semibold mt-2.5">Boss Talkies</p>
+                  <p className="text-[12px] text-[#141414]/50">Founders, execs, talking-heads</p>
+                </div>
+
                 {/* ─── DONE FOR YOU: Skincare + Cinematic (CTA: "Request This") ─── */}
                 {[
                   { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },

@@ -24,6 +24,7 @@ const GROUP_LABELS = {
 const DONE_FOR_YOU_IDS = new Set(["ugc_with_product", "cinematic_promo"]);
 function classify(template) {
   if (template.template_id === "ugc_without_product") return "self_serve";
+  if (template.category === "self_serve") return "self_serve";
   if (template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)) return "done_for_you";
   if (template.route) return "tools";
   if (template.is_live === false) return "coming_soon";
