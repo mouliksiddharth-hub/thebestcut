@@ -118,7 +118,6 @@ export default function Templates() {
             const isLive = template.is_live;
             const videoData = templateVideos[template.template_id];
             const isMuted = mutedVideos[template.template_id] !== false;
-            const isGenerator = !!template.route;
             const hasTemplateImage = !videoData;
             const group = classify(template);
             const groupLabel = GROUP_LABELS[group];
@@ -208,7 +207,7 @@ export default function Templates() {
                       className="btn-primary w-full text-sm py-3"
                       data-testid={isRequestable ? `request-${template.template_id}` : `use-${template.template_id}`}
                     >
-                      {isRequestable ? "Request This" : isGenerator ? "Open Generator" : "Use This Template"}
+                      {isRequestable ? "Request This" : "Use This Template"}
                     </button>
                   ) : (
                     <button

@@ -150,7 +150,8 @@ export default function BossTalkies() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-[20px] font-bold leading-tight">Boss Talkies</h1>
+            <h1 className="text-xl font-bold">Boss Talkies</h1>
+            <p className="text-sm text-[#141414b2]">Up to 60 seconds · 1,500 credits</p>
           </div>
         </div>
       </header>
