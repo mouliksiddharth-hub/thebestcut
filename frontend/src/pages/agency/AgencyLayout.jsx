@@ -188,7 +188,7 @@ export default function AgencyLayout() {
           <div className="flex flex-col h-full">
             <div className="p-6">
               <Link to="/dashboard" className="flex items-center gap-1" data-testid="agency-sidebar-brand">
-                <img src="/logo-black.svg" alt="The Best Cut" className="w-10 h-10 object-contain" />
+                <img src="/logo-black.png" alt="The Best Cut" className="w-10 h-10 object-contain" />
                 <span className="text-xl font-bold tracking-tight">The Best Cut</span>
               </Link>
             </div>

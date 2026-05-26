@@ -194,7 +194,7 @@ TEMPLATES = [
         "is_live": True,
         "phase": 1,
         "best_for": "E-commerce, D2C, consumer goods",
-        "credits_cost": 2000,
+        "credits_cost": 1500,
         "category": "done_for_you"
     },
     {
@@ -220,7 +220,8 @@ TEMPLATES = [
         "phase": 1,
         "best_for": "Founders, execs, thought leaders",
         "category": "self_serve",
-        "credits_cost": 2500,
+        "duration_seconds": 60,
+        "credits_cost": 1500,
         "route": "/create/boss-talkies"
     },
     {

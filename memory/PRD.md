@@ -14,6 +14,29 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Branding refresh + Boss Talkies polish (Feb 2026)
+
+**New logo across the entire app** — user-supplied PNG (1076×1016, RGBA, 57KB) saved to `/app/frontend/public/logo.png` AND `/app/frontend/public/logo-black.png`. All component references migrated from `/logo-black.svg` → `/logo-black.png`: `SiteNav`, `SiteFooter`, `DashboardLayout` (×2 instances — sidebar and mobile header), `AgencyLayout`. Manifest + favicon + apple-touch + structured-data `logo` all auto-updated (they already referenced `/logo.png`). Safari pinned-tab `mask-icon` left on the legacy `/logo-black.svg` (one optional Safari-only icon — low priority).
+
+**Pricing changes**:
+- `boss_talkies`: 2,500 → **1,500 credits**, `duration_seconds: 60` added
+- `ugc_with_product` (Skincare Product Promo): 2,000 → **1,500 credits**
+
+**Boss Talkies card cleanup** to match the Brand Awareness aesthetic on Landing + Templates:
+- Regenerated `/public/templates/boss_talkies.png` poster — clean charcoal silhouette with warm/cool rim-light + vignette + film grain. Removed all overlay text/badges ("SELF-SERVE · ~5 MIN" pill, "Boss Talkies." headline text, "2,500 CREDITS" badge) — now a pure visual.
+- Card CTA already reads "Open Generator" (template has `route` → `isGenerator=true`).
+- Card caption now reads "Best for: Founders, execs, thought leaders · Up to 60 seconds · 1,500 credits".
+
+**Boss Talkies form cleanup** (`/create/boss-talkies`):
+- Removed cost pill from header — header now reads only "Boss Talkies", no "~5 min" subtitle, no credit price.
+- Removed client-side `insufficientCredits` gating entirely — submit button always reads "Generate Video"; missing-credits cases now flow through the existing global 402 → `<CreditPaywall />` like every other paid action in the app.
+- Updated video duration hint and validator message: 35–65s → **30–60 seconds**.
+
+**Templates page caption rewrite**:
+- Old: `~15s output (fixed)` / `~15s output` (mismatched per-template phrasing).
+- New: `Up to N seconds` consistently, where N = `template.duration_seconds || 15`. Matches Boss Talkies, Brand Awareness, Skincare and Cinematic alike.
+- Removed the `duration_locked` "fixed" red pill from the card header — Brand Awareness/Skincare no longer flag a fixed-duration status visually.
+
 ### Boss Talkies self-serve template — shipped end-to-end (Feb 2026)
 The founder/exec talking-head template (`template_id=boss_talkies`, 2,500 credits, ~5 min) was 90% built last session. Closed it out and verified end-to-end:
 

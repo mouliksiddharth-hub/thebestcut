@@ -10,7 +10,7 @@ export default function SiteFooter() {
     <footer className="border-t border-black/[0.06] py-12 px-6" data-testid="site-footer">
       <div className="max-w-[1400px] mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-2 group" data-testid="site-footer-brand">
-          <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
+          <img src="/logo-black.png" alt="The Best Cut" className="w-7 h-7 object-contain" />
           <span className="text-sm font-bold tracking-tight group-hover:opacity-70 transition-opacity">The Best Cut</span>
         </Link>
         <p className="text-xs text-[#141414]/40">&copy; {new Date().getFullYear()} The Best Cut. All rights reserved.</p>

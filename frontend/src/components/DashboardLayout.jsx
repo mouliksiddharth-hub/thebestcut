@@ -36,7 +36,7 @@ export default function DashboardLayout({ children, contentClassName = "" }) {
       <aside className="fixed left-0 top-0 bottom-0 w-64 bg-[#f2f1ee] border-r border-black/[0.06] hidden lg:flex flex-col" data-testid="dashboard-sidebar">
         <div className="p-6">
           <Link to="/dashboard" className="flex items-center gap-1" data-testid="dashboard-sidebar-brand">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-10 h-10 object-contain" />
+            <img src="/logo-black.png" alt="The Best Cut" className="w-10 h-10 object-contain" />
             <span className="text-xl font-bold tracking-tight">The Best Cut</span>
           </Link>
         </div>
@@ -102,7 +102,7 @@ export default function DashboardLayout({ children, contentClassName = "" }) {
         <header className="lg:hidden fixed top-0 left-0 right-0 z-40 glass px-4 py-4">
           <div className="flex items-center justify-between">
             <Link to="/dashboard" className="flex items-center gap-1" data-testid="dashboard-mobile-brand">
-              <img src="/logo-black.svg" alt="The Best Cut" className="w-8 h-8 object-contain" />
+              <img src="/logo-black.png" alt="The Best Cut" className="w-8 h-8 object-contain" />
               <span className="font-bold">The Best Cut</span>
             </Link>
             <Link to="/account" aria-label="Account">

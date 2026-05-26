@@ -23,7 +23,7 @@ const AUDIO_SOURCES = [
 
 export default function BossTalkies() {
   const navigate = useNavigate();
-  const { user, refreshUser } = useAuth();
+  const { refreshUser } = useAuth();
 
   // Profile from server — has the user already cloned a voice?
   const [profile, setProfile] = useState(null);
@@ -66,10 +66,6 @@ export default function BossTalkies() {
     })();
   }, []);
 
-  const credits = user?.credits_remaining ?? 0;
-  const cost = 2500;
-  const insufficientCredits = !user?.is_admin && credits < cost;
-
   const uploadFile = async (file, kind, slot) => {
     if (!file) return;
     setErrors(prev => ({ ...prev, [slot]: null }));
@@ -98,7 +94,7 @@ export default function BossTalkies() {
     if (!designation.trim()) e.designation = "Required";
     if (!companyWebsite.trim()) e.companyWebsite = "Required";
     else if (!/^https?:\/\//.test(companyWebsite.trim())) e.companyWebsite = "Must start with http(s)://";
-    if (!videoUrl) e.video = "Upload a 35–65s portrait video";
+    if (!videoUrl) e.video = "Upload a 30–60s portrait video";
     if (!logoUrl) e.logo = "Upload your logo";
     // Audio rules: skip when reusing saved voice
     if (!reuseVoice) {
@@ -112,7 +108,6 @@ export default function BossTalkies() {
   const submit = async () => {
     const v = validate();
     if (Object.keys(v).length) { setErrors(v); return; }
-    if (insufficientCredits) { setErrors({ submit: "Not enough credits — top up to continue." }); return; }
     setSubmitting(true);
     try {
       const input_data = {
@@ -155,12 +150,8 @@ export default function BossTalkies() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#E63946]/80">Self-Serve · ~5 min</p>
             <h1 className="text-[20px] font-bold leading-tight">Boss Talkies</h1>
           </div>
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#E63946]/10 text-[#E63946]" data-testid="boss-talkies-cost">
-            {cost.toLocaleString()} credits
-          </span>
         </div>
       </header>
 
@@ -219,7 +210,7 @@ export default function BossTalkies() {
           />
           <UploadSlot
             label="Talking-head video"
-            hint="Portrait MP4 · 35–65 seconds · max 100 MB"
+            hint="Portrait MP4 · 30–60 seconds · max 100 MB"
             icon={VideoIcon}
             kind="video"
             accept="video/mp4,video/quicktime"
@@ -321,11 +312,11 @@ export default function BossTalkies() {
         )}
 
         <div className="sticky bottom-4">
-          <button onClick={submit} disabled={submitting || insufficientCredits}
+          <button onClick={submit} disabled={submitting}
             className="w-full py-4 rounded-full bg-[#E63946] text-white font-semibold flex items-center justify-center gap-2 hover:bg-[#d62f3c] disabled:opacity-50"
             data-testid="boss-talkies-submit">
             {submitting ? <Loader className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
-            {submitting ? "Queuing…" : insufficientCredits ? `Need ${(cost - credits).toLocaleString()} more credits` : `Generate · ${cost.toLocaleString()} credits`}
+            {submitting ? "Queuing…" : "Generate Video"}
           </button>
           <p className="text-[11px] text-[#141414]/40 text-center mt-2">
             Renders in ~5 minutes. You'll get a Slack ping + the video lands in your dashboard.

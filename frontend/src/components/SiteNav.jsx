@@ -100,7 +100,7 @@ export default function SiteNav() {
         <div className="flex items-center gap-8">
           {/* Brand always links to the landing page */}
           <Link to="/" className="flex items-center gap-2" data-testid="site-nav-brand">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-8 h-8 object-contain" />
+            <img src="/logo-black.png" alt="The Best Cut" className="w-8 h-8 object-contain" />
             <span className="text-[16px] font-bold tracking-tight">The Best Cut</span>
           </Link>
           <div className="hidden lg:flex items-center gap-1">
