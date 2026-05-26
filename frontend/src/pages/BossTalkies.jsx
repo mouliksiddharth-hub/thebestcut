@@ -151,7 +151,7 @@ export default function BossTalkies() {
           </button>
           <div className="flex-1 min-w-0">
             <h1 className="text-xl font-bold">Boss Talkies</h1>
-            <p className="text-sm text-[#141414b2]">Up to 60 seconds · 1,500 credits</p>
+            <p className="text-sm text-[#141414b2]">Up to 30 seconds · 1,500 credits  ·  Up to 60 seconds · 3,000 credits</p>
           </div>
         </div>
       </header>
