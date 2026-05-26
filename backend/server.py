@@ -211,6 +211,19 @@ TEMPLATES = [
         "credits_cost": 1000
     },
     {
+        "template_id": "boss_talkies",
+        "name": "Boss Talkies",
+        "description": "Founder/exec talking-head video with your voice, logo and brand styling — generated from a single take.",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "Founders, execs, thought leaders",
+        "category": "self_serve",
+        "credits_cost": 2500,
+        "route": "/create/boss-talkies"
+    },
+    {
         "template_id": "script_generator",
         "name": "Script Generator",
         "description": "AI-powered ad scripts — choose platform, tone, hook style. Get conversion-optimized copy in seconds.",
@@ -403,7 +416,11 @@ async def simulate_video_generation(generation_id: str, user_email: str):
     # N8N webhook URLs — configure these in .env or set them here
     n8n_webhooks = {
         "ugc_with_product": os.environ.get("N8N_WEBHOOK_UGC_WITH_PRODUCT", ""),
-        "ugc_without_product": os.environ.get("N8N_WEBHOOK_UGC_WITHOUT_PRODUCT", "")
+        "ugc_without_product": os.environ.get("N8N_WEBHOOK_UGC_WITHOUT_PRODUCT", ""),
+        "boss_talkies": os.environ.get(
+            "N8N_WEBHOOK_BOSS_TALKIES",
+            "https://n8n-production-cb0b9.up.railway.app/webhook/boss-talkies-v3",
+        ),
     }
     
     webhook_url = n8n_webhooks.get(template_id, "")
@@ -428,42 +445,59 @@ async def simulate_video_generation(generation_id: str, user_email: str):
             "callback_url": callback_url,
             **input_data
         }
+
+        # For Boss Talkies returning users: auto-inject the saved voice id so
+        # the pipeline can skip the (slow + expensive) voice-cloning step.
+        if template_id == "boss_talkies" and not payload.get("existing_voice_id"):
+            user_row = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
+            saved_voice = (user_row or {}).get("boss_talkies_voice_id")
+            if saved_voice:
+                payload["existing_voice_id"] = saved_voice
+                logger.info(f"Boss Talkies: reusing saved voice {saved_voice} for {gen['user_id']}")
         
-        # Convert locally-hosted images to publicly accessible URLs
-        # Upload to Cloudinary directly so n8n pipeline can use them
-        for field in ["logo_url", "product_image_url"]:
+        # Convert locally-hosted assets to publicly accessible URLs by
+        # uploading to Cloudinary so the n8n pipeline can fetch them.
+        # Field allowlist covers every template that ships uploads through us.
+        image_fields = ["logo_url", "product_image_url", "user_logo_url"]
+        video_fields = ["user_video_url"]
+        audio_fields = ["user_audio_url", "clone_sample_url"]
+
+        async def _upload_to_cloudinary(field: str, resource_type: str, folder: str):
             url = payload.get(field, "")
-            if url and "/api/uploads/" in url:
-                filename = url.split("/api/uploads/")[-1]
-                filepath = UPLOADS_DIR / filename
-                if filepath.exists():
-                    try:
-                        with open(filepath, "rb") as f:
-                            img_bytes = f.read()
-                        
-                        # Upload using multipart form data (not data URI)
-                        import io
-                        files = {"file": (filename, io.BytesIO(img_bytes))}
-                        form_data = {
-                            "upload_preset": "shaadi",
-                            "folder": "brand-logos" if "logo" in field else "product-images"
-                        }
-                        
-                        async with httpx.AsyncClient(timeout=30.0) as cl:
-                            cloud_resp = await cl.post(
-                                "https://api.cloudinary.com/v1_1/dn7rqid7o/image/upload",
-                                files=files,
-                                data=form_data
-                            )
-                            if cloud_resp.status_code == 200:
-                                cloud_url = cloud_resp.json().get("secure_url", "")
-                                if cloud_url:
-                                    payload[field] = cloud_url
-                                    logger.info(f"Uploaded {field} to Cloudinary: {cloud_url}")
-                            else:
-                                logger.warning(f"Cloudinary upload failed for {field}: {cloud_resp.text}")
-                    except Exception as e:
-                        logger.warning(f"Failed to upload {field} to Cloudinary: {e}")
+            if not url or "/api/uploads/" not in url:
+                return
+            filename = url.split("/api/uploads/")[-1]
+            filepath = UPLOADS_DIR / filename
+            if not filepath.exists():
+                return
+            try:
+                with open(filepath, "rb") as f:
+                    file_bytes = f.read()
+                import io
+                files = {"file": (filename, io.BytesIO(file_bytes))}
+                form_data = {"upload_preset": "shaadi", "folder": folder}
+                async with httpx.AsyncClient(timeout=120.0) as cl:
+                    cloud_resp = await cl.post(
+                        f"https://api.cloudinary.com/v1_1/dn7rqid7o/{resource_type}/upload",
+                        files=files, data=form_data,
+                    )
+                    if cloud_resp.status_code == 200:
+                        cloud_url = cloud_resp.json().get("secure_url", "")
+                        if cloud_url:
+                            payload[field] = cloud_url
+                            logger.info(f"Uploaded {field} to Cloudinary ({resource_type}): {cloud_url}")
+                    else:
+                        logger.warning(f"Cloudinary upload failed for {field}: {cloud_resp.text[:200]}")
+            except Exception as e:
+                logger.warning(f"Failed to upload {field} to Cloudinary: {e}")
+
+        for f in image_fields:
+            await _upload_to_cloudinary(f, "image", "brand-logos" if "logo" in f else "product-images")
+        for f in video_fields:
+            await _upload_to_cloudinary(f, "video", "user-videos")
+        for f in audio_fields:
+            # Cloudinary 'video' resource_type also accepts audio files.
+            await _upload_to_cloudinary(f, "video", "user-audio")
         
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -512,12 +546,22 @@ async def simulate_video_generation(generation_id: str, user_email: str):
 
 # ============ N8N WEBHOOK CALLBACK ============
 
+class BossTalkiesAssets(BaseModel):
+    logo_url: Optional[str] = None
+    video_url: Optional[str] = None
+    audio_sample_url: Optional[str] = None
+    cloned_voice_id: Optional[str] = None
+
+
 class N8NWebhookPayload(BaseModel):
     status: str  # "complete" or "failed"
     video_url: Optional[str] = None
     render_id: Optional[str] = None
     snapshot_url: Optional[str] = None
     error_message: Optional[str] = None
+    # Boss Talkies returns these so we can skip re-cloning on the next run.
+    user_assets: Optional[BossTalkiesAssets] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 @api_router.post("/webhook/n8n/{generation_id}")
@@ -529,16 +573,43 @@ async def n8n_webhook_callback(generation_id: str, payload: N8NWebhookPayload):
         raise HTTPException(status_code=404, detail="Generation not found")
     
     if payload.status == "complete" and payload.video_url:
+        update_doc: Dict[str, Any] = {
+            "status": "completed",
+            "progress": 100,
+            "output_url": payload.video_url,
+            "thumbnail_url": payload.snapshot_url,
+            "render_id": payload.render_id,
+        }
+        if payload.metadata:
+            update_doc["pipeline_metadata"] = payload.metadata
+        if payload.user_assets:
+            update_doc["user_assets"] = payload.user_assets.dict(exclude_none=True)
+
         await db.generations.update_one(
             {"generation_id": generation_id},
-            {"$set": {
-                "status": "completed",
-                "progress": 100,
-                "output_url": payload.video_url,
-                "thumbnail_url": payload.snapshot_url,
-                "render_id": payload.render_id
-            }}
+            {"$set": update_doc}
         )
+
+        # Boss Talkies: persist the cloned voice + reusable asset URLs on the
+        # user record so their next generation can skip the voice-cloning step.
+        if gen.get("template_id") == "boss_talkies" and payload.user_assets:
+            assets = payload.user_assets
+            user_update: Dict[str, Any] = {}
+            if assets.cloned_voice_id:
+                user_update["boss_talkies_voice_id"] = assets.cloned_voice_id
+            if assets.audio_sample_url:
+                user_update["boss_talkies_audio_sample_url"] = assets.audio_sample_url
+            if assets.logo_url:
+                user_update["boss_talkies_logo_url"] = assets.logo_url
+            if assets.video_url:
+                user_update["boss_talkies_video_url"] = assets.video_url
+            if user_update:
+                user_update["boss_talkies_updated_at"] = datetime.now(timezone.utc).isoformat()
+                await db.users.update_one(
+                    {"user_id": gen["user_id"]},
+                    {"$set": user_update}
+                )
+                logger.info(f"Saved Boss Talkies voice/assets on user {gen['user_id']}: {list(user_update.keys())}")
         
         # Send completion notification to Slack
         user = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
@@ -698,6 +769,24 @@ async def update_template_request(request_id: str, payload: UpdateTemplateReques
         updates["internal_note"] = payload.internal_note.strip()
     await db.template_requests.update_one({"request_id": request_id}, {"$set": updates})
     return await db.template_requests.find_one({"request_id": request_id}, {"_id": 0})
+
+
+@api_router.get("/me/boss-talkies-profile")
+async def boss_talkies_profile(request: Request):
+    """Returns whether the logged-in user has a saved Boss Talkies voice/assets.
+
+    Drives the "Reuse my cloned voice" affordance on the form so returning
+    users can skip uploading a voice sample.
+    """
+    user = await require_auth(request)
+    row = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return {
+        "has_voice": bool((row or {}).get("boss_talkies_voice_id")),
+        "voice_id": (row or {}).get("boss_talkies_voice_id"),
+        "audio_sample_url": (row or {}).get("boss_talkies_audio_sample_url"),
+        "logo_url": (row or {}).get("boss_talkies_logo_url"),
+        "last_video_url": (row or {}).get("boss_talkies_video_url"),
+    }
 
 
 # ============ GENERATION ROUTES ============
@@ -1068,6 +1157,49 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=422, detail=f"Image rejected: {quality_result['reason']}")
 
     return {"url": _build_file_url(request, filename), "filename": filename}
+
+
+# Boss Talkies needs raw uploads (logo, video, audio) — no AI quality check, larger size cap.
+@api_router.post("/upload/media")
+async def upload_media(request: Request, file: UploadFile = File(...), kind: str = "image"):
+    """Generic uploader for Boss Talkies form fields.
+
+    `kind` controls validation:
+      - image: 10 MB cap, image/* mimetype
+      - video: 100 MB cap, video/mp4 only (portrait 9:16 enforced client-side)
+      - audio: 25 MB cap, audio/* mimetype
+    """
+    user = await require_auth(request)  # gate the endpoint behind auth
+
+    if kind == "image":
+        allowed = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/svg+xml"}
+        max_mb = 10
+    elif kind == "video":
+        allowed = {"video/mp4", "video/quicktime"}
+        max_mb = 100
+    elif kind == "audio":
+        allowed = {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/ogg", "audio/m4a", "audio/x-m4a", "audio/webm"}
+        max_mb = 25
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown upload kind: {kind}")
+
+    if file.content_type not in allowed:
+        raise HTTPException(status_code=400, detail=f"Invalid {kind} mimetype: {file.content_type}")
+
+    contents = await file.read()
+    if len(contents) > max_mb * 1024 * 1024:
+        raise HTTPException(status_code=400, detail=f"File too large. Max {max_mb} MB.")
+
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else (
+        "mp4" if kind == "video" else "mp3" if kind == "audio" else "jpg"
+    )
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    filepath = UPLOADS_DIR / filename
+    with open(filepath, "wb") as buffer:
+        buffer.write(contents)
+
+    return {"url": _build_file_url(request, filename), "filename": filename, "kind": kind, "user_id": user.user_id}
+
 
 @api_router.get("/uploads/{filename}")
 async def get_upload(filename: str):
