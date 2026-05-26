@@ -66,9 +66,9 @@ export default function BossTalkies() {
     })();
   }, []);
 
-  const credits = user?.credits ?? 0;
+  const credits = user?.credits_remaining ?? 0;
   const cost = 2500;
-  const insufficientCredits = credits < cost;
+  const insufficientCredits = !user?.is_admin && credits < cost;
 
   const uploadFile = async (file, kind, slot) => {
     if (!file) return;
@@ -189,15 +189,15 @@ export default function BossTalkies() {
         {/* Identity */}
         <Section title="Who's on screen?">
           <Field label="Your name" error={errors.name}>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nitin Raj"
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your full name"
               className="input-field w-full" data-testid="boss-talkies-name" />
           </Field>
           <Field label="Designation" error={errors.designation}>
-            <input type="text" value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="Founder & CEO"
+            <input type="text" value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="e.g. Founder & CEO"
               className="input-field w-full" data-testid="boss-talkies-designation" />
           </Field>
           <Field label="Company website" error={errors.companyWebsite}>
-            <input type="url" value={companyWebsite} onChange={(e) => setCompanyWebsite(e.target.value)} placeholder="https://yourcompany.com"
+            <input type="url" value={companyWebsite} onChange={(e) => setCompanyWebsite(e.target.value)} placeholder="https://example.com"
               className="input-field w-full" data-testid="boss-talkies-website" />
           </Field>
         </Section>
