@@ -607,7 +607,7 @@ export default function LandingPage() {
                             data-testid={`mute-${t.id}`}>
                             {muted[t.id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                           </button>
-                          <button onClick={handleStart}
+                          <button onClick={() => user ? navigate(`/create/${t.id}`) : login(`/create/${t.id}`)}
                             className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
                             data-testid={`try-${t.id}`}>
                             Generate
@@ -625,7 +625,7 @@ export default function LandingPage() {
                   <p className="h-4 mb-1.5" aria-hidden="true">&nbsp;</p>
                   <div
                     className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16] cursor-pointer"
-                    onClick={() => (user ? navigate("/create/boss-talkies") : login())}
+                    onClick={() => (user ? navigate("/create/boss-talkies") : login("/create/boss-talkies"))}
                     data-testid="landing-card-boss_talkies"
                   >
                     <img
@@ -637,7 +637,7 @@ export default function LandingPage() {
                     <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20 bg-black/20">
                       <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center">
                         <button
-                          onClick={(e) => { e.stopPropagation(); user ? navigate("/create/boss-talkies") : login(); }}
+                          onClick={(e) => { e.stopPropagation(); user ? navigate("/create/boss-talkies") : login("/create/boss-talkies"); }}
                           className="px-4 py-2 rounded-full text-sm font-medium text-white/95 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
                           data-testid="try-boss_talkies"
                         >
