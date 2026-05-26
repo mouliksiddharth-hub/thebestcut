@@ -14,6 +14,24 @@ AI-powered video ad template platform with Agency Mode, modular pipeline, and AI
 
 ## What's Been Implemented (latest session — Feb 2026)
 
+### Boss Talkies self-serve template — shipped end-to-end (Feb 2026)
+The founder/exec talking-head template (`template_id=boss_talkies`, 2,500 credits, ~5 min) was 90% built last session. Closed it out and verified end-to-end:
+
+**Frontend completions**
+- Registered `<Route path="/create/boss-talkies" element={<BossTalkies />} />` inside `<ProtectedRoute>` in `App.js`.
+- Fixed redirect bug in `BossTalkies.jsx` — on successful submit, `navigate("/generation/{id}")` instead of `/generation-progress/{id}` (route didn't exist).
+- Templates page `classify()` extended: any template with `category === "self_serve"` now lands in the SELF-SERVE group (previously fell into the unlabeled "tools" bucket because of its `route` field).
+- Landing page (`See It In Action` row) — new SELF-SERVE tile for Boss Talkies with hover-reveal "Generate" button; `data-testid=landing-card-boss_talkies` + `try-boss_talkies`.
+- New 720×1280 poster generated at `/app/frontend/public/templates/boss_talkies.png` (PIL — warm off-white background, soft red glow, presenter silhouette, mic icon, "SELF-SERVE · ~5 MIN" pill, "Boss Talkies." headline, "2,500 CREDITS" bottom-right badge).
+
+**Bug fixes from iteration_18 testing pass**
+- CRITICAL: `BossTalkies.jsx` was reading `user?.credits` but `/auth/me` serializes `credits_remaining` — every user (including admins) was stuck on a disabled "Need 2,500 more credits" submit. Fixed to `user?.credits_remaining ?? 0` AND added `!user?.is_admin` short-circuit so admins always see the enabled button regardless of balance.
+- MEDIUM: removed hardcoded personal data ("Nitin Raj", "Founder & CEO", "https://yourcompany.com") from form placeholders — now generic "Your full name", "e.g. Founder & CEO", "https://example.com".
+
+**Verified**
+- iteration_18: 11/11 backend (templates, /me/boss-talkies-profile auth gating, /upload/media mime+size validation, /generations admin bypass + n8n dispatch, webhook persistence of `boss_talkies_voice_id/audio_sample_url/logo_url/video_url`) — `/app/backend/tests/test_boss_talkies.py`.
+- iteration_19: 4/4 frontend — submit button now reads "Generate · 2,500 credits" + enabled for authed admin, placeholders are generic, form initialises empty, Landing tile + Templates SELF-SERVE classification + ProtectedRoute redirect all hold.
+
 ### Admin Request Inbox + Done-For-You expansion (Feb 2026)
 
 **Two new Done-For-You templates** — Cinematic Promo and Product Showcase moved from the COMING SOON blur strip into the live DONE FOR YOU group on both surfaces. User-supplied Drive sample videos downloaded to `/app/frontend/public/videos/cinematic_promo.mp4` (50MB) and `product_showcase.mp4` (8MB) via `gdown --fuzzy`. Backend flipped `is_live=True` and stamped a new `category="done_for_you"` field; `ugc_with_product` (Skincare) also got the same tag. Frontend `templateVideos` map extended on both pages; classification helper now uses `template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)` so anything new just needs the tag. `isSkincare` was generalised to `isRequestable` — clicking any DONE FOR YOU card opens the `<TemplateRequestModal />` with the right `templateLabel`. Result on Landing: 1 SELF-SERVE → 3 DONE FOR YOU (3 Request This buttons) → generators → 6 COMING SOON (down from 8). All confirmed via Playwright.
