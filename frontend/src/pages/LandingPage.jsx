@@ -33,6 +33,7 @@ const LOCKED_TEMPLATES = [
 const templateVideos = {
   ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
   ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+  boss_talkies: { url: "/videos/boss_talkies.mp4?v=1" },
   cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=2" },
 };
 
@@ -578,9 +579,10 @@ export default function LandingPage() {
           <FadeIn delay={0.1}>
             <div className="relative">
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
-                {/* ─── SELF-SERVE: Brand Awareness (live, user generates themselves) ─── */}
+                {/* ─── SELF-SERVE: Brand Awareness + Boss Talkies (live, user generates themselves) ─── */}
                 {[
                   { id: "ugc_without_product", label: "Brand Awareness", desc: "Platforms, apps" },
+                  { id: "boss_talkies", label: "Boss Talkies", desc: "Founders, execs, talking-heads" },
                 ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
                     <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-self-serve-${t.id}`}>
@@ -619,36 +621,6 @@ export default function LandingPage() {
                     <p className="text-[12px] text-[#141414]/50">{t.desc}</p>
                   </div>
                 ))}
-
-                {/* ─── SELF-SERVE: Boss Talkies (founder talking-head) ─── */}
-                <div className="flex-shrink-0 w-[260px] snap-center">
-                  <p className="h-4 mb-1.5" aria-hidden="true">&nbsp;</p>
-                  <div
-                    className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16] cursor-pointer"
-                    onClick={() => (user ? navigate("/create/boss-talkies") : login("/create/boss-talkies"))}
-                    data-testid="landing-card-boss_talkies"
-                  >
-                    <img
-                      src="/templates/boss_talkies.png"
-                      alt="Boss Talkies"
-                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20 bg-black/20">
-                      <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); user ? navigate("/create/boss-talkies") : login("/create/boss-talkies"); }}
-                          className="px-4 py-2 rounded-full text-sm font-medium text-white/95 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
-                          data-testid="try-boss_talkies"
-                        >
-                          Generate
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-[14px] font-semibold mt-2.5">Boss Talkies</p>
-                  <p className="text-[12px] text-[#141414]/50">Founders, execs, talking-heads</p>
-                </div>
 
                 {/* ─── DONE FOR YOU: Skincare + Cinematic (CTA: "Request This") ─── */}
                 {[

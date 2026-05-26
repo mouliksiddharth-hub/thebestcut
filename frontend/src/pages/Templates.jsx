@@ -43,6 +43,7 @@ export default function Templates() {
   const templateVideos = {
     ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
     ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+    boss_talkies: { url: "/videos/boss_talkies.mp4?v=1" },
     cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=2" },
     product_showcase: { url: "/videos/product_showcase.mp4?v=1" },
   };
