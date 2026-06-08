@@ -20,13 +20,26 @@ const SITE = {
   name: "The Best Cut",
   url: "https://thebestcut.com",
   defaultImage: "https://thebestcut.com/og/home.png",
+  defaultImageSquare: "https://thebestcut.com/og/home-sq.png",
 };
+
+/**
+ * Resolve an image path against SITE.url. Accepts:
+ *   - undefined → null
+ *   - "/path"   → "https://thebestcut.com/path"
+ *   - "https://..." → returned as-is
+ */
+function resolveImage(image) {
+  if (!image) return null;
+  return image.startsWith("http") ? image : `${SITE.url}${image}`;
+}
 
 export default function SEO({
   title,
   description,
   path = "/",
   image,
+  imageSquare,
   type = "website",
   noindex = false,
   jsonLd,
@@ -36,9 +49,14 @@ export default function SEO({
     ? `${title} | ${SITE.name}`
     : `${SITE.name} — AI-powered ad video generation`;
   const canonical = `${SITE.url}${path}`;
-  const imageUrl = image
-    ? (image.startsWith("http") ? image : `${SITE.url}${image}`)
-    : SITE.defaultImage;
+  const imageUrl = resolveImage(image) || SITE.defaultImage;
+  // Auto-derive the square companion from the primary image (foo.png → foo-sq.png)
+  // unless the caller passes one explicitly. Falls back to the global home square.
+  const squareUrl =
+    resolveImage(imageSquare) ||
+    (image && image.endsWith(".png")
+      ? resolveImage(image.replace(/\.png$/, "-sq.png"))
+      : SITE.defaultImageSquare);
 
   return (
     <Helmet prioritizeSeoTags>
@@ -49,7 +67,7 @@ export default function SEO({
       {noindex && <meta name="robots" content="noindex,nofollow" />}
       {!noindex && <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1" />}
 
-      {/* Open Graph */}
+      {/* Open Graph — landscape (LinkedIn, Twitter, large WhatsApp/Messenger previews) */}
       <meta property="og:type" content={type} />
       <meta property="og:site_name" content={SITE.name} />
       <meta property="og:title" content={fullTitle} />
@@ -58,6 +76,11 @@ export default function SEO({
       <meta property="og:image" content={imageUrl} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content={title || SITE.name} />
+      {/* Open Graph — square companion (Facebook feed, Messenger / WhatsApp / Instagram DM previews) */}
+      <meta property="og:image" content={squareUrl} />
+      <meta property="og:image:width" content="1080" />
+      <meta property="og:image:height" content="1080" />
       <meta property="og:image:alt" content={title || SITE.name} />
       <meta property="og:locale" content="en_US" />
 

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Linkedin, Instagram, Facebook } from "lucide-react";
 
 const SOCIALS = [
-  { id: "linkedin", label: "LinkedIn", Icon: Linkedin, href: "https://www.linkedin.com/company/thebestcut/?viewAsMember=true" },
+  { id: "linkedin", label: "LinkedIn", Icon: Linkedin, href: "https://www.linkedin.com/company/thebestcut/" },
   { id: "instagram", label: "Instagram", Icon: Instagram, href: "https://www.instagram.com/thebestcut_com/" },
   { id: "facebook", label: "Facebook", Icon: Facebook, href: "https://www.facebook.com/profile.php?id=61590402038878" },
 ];
@@ -29,6 +29,7 @@ export default function SiteFooter() {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
                 aria-label={label}
                 title={label}
                 className="w-8 h-8 flex items-center justify-center rounded-full text-[#141414]/50 hover:text-[#141414] hover:bg-black/[0.04] transition-colors"
