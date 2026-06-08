@@ -440,6 +440,31 @@ export default function LandingPage() {
   const [prompt, setPrompt] = useState("");
   const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true, actor_1: true, actor_2: true, actor_3: true, actor_4: true, actor_5: true });
   const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true });
+  // Defer ~50 MB of actor MP4s until the section scrolls into view — saves
+  // bandwidth + first-paint cost for visitors who bounce from the hero.
+  const [actorsVisible, setActorsVisible] = useState(false);
+
+  // Callback ref: when the actors <section> mounts, attach an IntersectionObserver.
+  // Using a callback ref instead of useEffect lets the lint rule
+  // `react-hooks/set-state-in-effect` rest easy — the setState here lives inside
+  // a DOM event (observer callback), not a synchronous effect body.
+  const actorsSectionRef = (node) => {
+    if (!node || actorsVisible) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setActorsVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setActorsVisible(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px", threshold: 0.1 },
+    );
+    obs.observe(node);
+  };
   const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
@@ -863,7 +888,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── ANY FACE. ANY LANGUAGE. — actor library showcase ─── */}
-      <section className="py-24 px-6 bg-[#141414] text-white" data-testid="any-face-section">
+      <section ref={actorsSectionRef} className="py-24 px-6 bg-[#141414] text-white" data-testid="any-face-section">
         <div className="max-w-[1400px] mx-auto">
           <FadeIn>
             <div className="text-center mb-10">
@@ -902,18 +927,20 @@ export default function LandingPage() {
                     className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]"
                     data-testid={`actor-card-${n}`}
                   >
-                    <video
-                      ref={(el) => (videoRefs.current[id] = el)}
-                      className="absolute inset-0 w-full h-full object-cover"
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      preload="metadata"
-                      onLoadedData={(e) => { e.target.play().catch(() => {}); }}
-                    >
-                      <source src={`/videos/actors/actor${n}.mp4`} type="video/mp4" />
-                    </video>
+                    {actorsVisible && (
+                      <video
+                        ref={(el) => (videoRefs.current[id] = el)}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedData={(e) => { e.target.play().catch(() => {}); }}
+                      >
+                        <source src={`/videos/actors/actor${n}.mp4`} type="video/mp4" />
+                      </video>
+                    )}
                     {/* Subtle bottom gradient so the mute pill always has contrast */}
                     <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-black/60 to-transparent pointer-events-none z-[1]" />
                     <button
