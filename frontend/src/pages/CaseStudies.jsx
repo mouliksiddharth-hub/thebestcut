@@ -96,6 +96,7 @@ export default function CaseStudies() {
         title="Case studies — real teams shipping faster ads"
         description="See how D2C brands, agencies and creators cut ad production time from weeks to minutes with The Best Cut's AI video workflow."
         path="/case-studies"
+        image="/og/case-studies.png"
       />
       <SiteNav />
 

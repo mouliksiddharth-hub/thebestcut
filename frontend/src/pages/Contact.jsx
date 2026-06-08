@@ -41,6 +41,7 @@ export default function Contact() {
         title="Contact — talk to the team"
         description="Questions about pricing, partnerships, or custom ad pipelines? Drop us a line and we'll get back within 24 hours."
         path="/contact"
+        image="/og/contact.png"
       />
       <SiteNav />
 

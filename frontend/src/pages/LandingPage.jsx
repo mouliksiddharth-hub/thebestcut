@@ -475,6 +475,7 @@ export default function LandingPage() {
         title="AI-powered ad video generation"
         description="Generate scroll-stopping ad videos in minutes. AI scripts, hyper-realistic characters and shot-ready storyboards — built for brands, agencies and creators."
         path="/"
+        image="/og/home.png"
         jsonLd={{
           "@context": "https://schema.org",
           "@type": "FAQPage",

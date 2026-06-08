@@ -76,6 +76,7 @@ export default function HowItWorksPage() {
         title="How it works — from brief to finished ad in minutes"
         description="A walkthrough of the AI pipeline: script generation, character casting, storyboard panels and rendered ad video — all in one workflow."
         path="/how-it-works"
+        image="/og/how-it-works.png"
       />
       <SiteNav />
 

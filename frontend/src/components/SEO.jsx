@@ -19,8 +19,7 @@ import { Helmet } from "react-helmet-async";
 const SITE = {
   name: "The Best Cut",
   url: "https://thebestcut.com",
-  twitter: "@thebestcut",
-  defaultImage: "https://thebestcut.com/og-image.png",
+  defaultImage: "https://thebestcut.com/og/home.png",
 };
 
 export default function SEO({
@@ -64,8 +63,6 @@ export default function SEO({
 
       {/* Twitter */}
       <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:site" content={SITE.twitter} />
-      <meta name="twitter:creator" content={SITE.twitter} />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={imageUrl} />

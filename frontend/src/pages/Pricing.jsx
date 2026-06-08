@@ -98,6 +98,7 @@ export default function Pricing() {
         title="Pricing — credits, plans and Human Writer add-ons"
         description="Simple credit-based pricing for AI ad video generation. Free starter credits, monthly top-ups, and a ₹1,999 Human Writer add-on for premium scripts."
         path="/pricing"
+        image="/og/pricing.png"
       />
       <SiteNav />
 

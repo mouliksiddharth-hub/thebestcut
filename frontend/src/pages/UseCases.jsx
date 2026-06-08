@@ -76,6 +76,7 @@ export default function UseCases() {
         title="Use cases — who builds with The Best Cut"
         description="E-commerce brands, performance agencies, indie creators and SaaS marketers shipping faster ads with AI scripts, characters and storyboards."
         path="/use-cases"
+        image="/og/use-cases.png"
       />
       <SiteNav />
 

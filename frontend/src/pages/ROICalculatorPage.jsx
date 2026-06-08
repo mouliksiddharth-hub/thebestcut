@@ -28,6 +28,7 @@ export default function ROICalculatorPage() {
         title="ROI calculator — see your savings"
         description="Compare traditional ad-shoot costs vs The Best Cut. Plug in your spend, see your monthly savings and the time you reclaim per campaign."
         path="/roi-calculator"
+        image="/og/roi.png"
       />
       <SiteNav />
 

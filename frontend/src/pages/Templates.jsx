@@ -88,6 +88,7 @@ export default function Templates() {
           title="Templates — Self-Serve, Done-For-You and more"
           description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
           path="/templates"
+          image="/og/templates.png"
         />
         <div className="spinner"></div>
       </div>
@@ -100,6 +101,7 @@ export default function Templates() {
         title="Templates — Self-Serve, Done-For-You and more"
         description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
         path="/templates"
+        image="/og/templates.png"
       />
       <SiteNav />
 
