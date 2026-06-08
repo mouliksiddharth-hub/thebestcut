@@ -438,7 +438,7 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { user, login } = useAuth();
   const [prompt, setPrompt] = useState("");
-  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true });
+  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true, actor_1: true, actor_2: true, actor_3: true, actor_4: true, actor_5: true });
   const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true });
   const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
@@ -857,6 +857,76 @@ export default function LandingPage() {
                 style={{ letterSpacing: "-0.4px" }}>
                 Start Your Production <ArrowRight className="w-4 h-4" />
               </button>
+            </div>
+          </FadeIn>
+        </div>
+      </section>
+
+      {/* ─── ANY FACE. ANY LANGUAGE. — actor library showcase ─── */}
+      <section className="py-24 px-6 bg-[#141414] text-white" data-testid="any-face-section">
+        <div className="max-w-[1400px] mx-auto">
+          <FadeIn>
+            <div className="text-center mb-10">
+              <h2
+                className="text-[48px] leading-[52px] sm:text-[60px] sm:leading-[68px] lg:text-[80px] lg:leading-[84px] font-black uppercase tracking-tight mb-4"
+                style={{ letterSpacing: "-0.02em" }}
+              >
+                Any Face. Any Language.
+              </h2>
+              <p
+                className="text-[16px] sm:text-[18px] text-white/70 max-w-2xl mx-auto leading-relaxed"
+                style={{ letterSpacing: "-0.4px" }}
+              >
+                Infinite cast. Infinite languages. Zero crew.
+              </p>
+            </div>
+          </FadeIn>
+
+          <FadeIn delay={0.1}>
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mb-12 text-[13px] sm:text-[14px] text-white/60" style={{ letterSpacing: "-0.3px" }}>
+              <span><span className="text-white font-semibold">5,000+</span> Voices</span>
+              <span className="text-white/20">·</span>
+              <span><span className="text-white font-semibold">32</span> Languages</span>
+              <span className="text-white/20">·</span>
+              <span><span className="text-white font-semibold">Unlimited</span> Characters</span>
+            </div>
+          </FadeIn>
+
+          <FadeIn delay={0.15}>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+              {[1, 2, 3, 4, 5].map((n) => {
+                const id = `actor_${n}`;
+                return (
+                  <div
+                    key={id}
+                    className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]"
+                    data-testid={`actor-card-${n}`}
+                  >
+                    <video
+                      ref={(el) => (videoRefs.current[id] = el)}
+                      className="absolute inset-0 w-full h-full object-cover"
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onLoadedData={(e) => { e.target.play().catch(() => {}); }}
+                    >
+                      <source src={`/videos/actors/actor${n}.mp4`} type="video/mp4" />
+                    </video>
+                    {/* Subtle bottom gradient so the mute pill always has contrast */}
+                    <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-black/60 to-transparent pointer-events-none z-[1]" />
+                    <button
+                      onClick={() => toggleMute(id)}
+                      aria-label={muted[id] ? "Unmute actor video" : "Mute actor video"}
+                      className="absolute bottom-3 right-3 w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/80 backdrop-blur-md transition-colors z-10"
+                      data-testid={`actor-mute-${n}`}
+                    >
+                      {muted[id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </FadeIn>
         </div>
