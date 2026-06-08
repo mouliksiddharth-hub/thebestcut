@@ -4,7 +4,7 @@ import { Linkedin, Instagram, Facebook } from "lucide-react";
 const SOCIALS = [
   { id: "linkedin", label: "LinkedIn", Icon: Linkedin, href: "https://www.linkedin.com/company/thebestcut/" },
   { id: "instagram", label: "Instagram", Icon: Instagram, href: "https://www.instagram.com/thebestcut_com/" },
-  { id: "facebook", label: "Facebook", Icon: Facebook, href: "https://www.facebook.com/profile.php?id=61590402038878" },
+  { id: "facebook", label: "Facebook", Icon: Facebook, href: "https://www.facebook.com/thebestcutdotcom" },
 ];
 
 /**
