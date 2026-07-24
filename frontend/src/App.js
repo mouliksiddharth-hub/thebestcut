@@ -28,6 +28,7 @@ import StoryboardMaker from "./pages/StoryboardMaker";
 import BossTalkies from "./pages/BossTalkies";
 import AdminRequestsInbox from "./pages/AdminRequestsInbox";
 import CreditPaywall from "./components/CreditPaywall";
+import WhatsAppFloating from "./components/WhatsAppFloating";
 import AuthGuard from "./components/AuthGuard";
 import LoginPage from "./pages/LoginPage";
 
@@ -494,6 +495,7 @@ function AppRouter() {
     </Routes>
     <AuthGuard />
     <CreditPaywall />
+    <WhatsAppFloating />
     </>
   );
 }
