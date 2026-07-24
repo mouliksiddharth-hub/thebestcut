@@ -14,7 +14,10 @@ export default function Contact() {
     name: user?.name || "",
     email: user?.email || "",
     subject: "",
-    message: ""
+    message: "",
+    // Honeypot — real users leave this empty; naive bots fill every field.
+    // See the hidden <input name="website"> at the bottom of the form.
+    website: "",
   });
 
   const handleSubmit = async (e) => {
@@ -28,10 +31,16 @@ export default function Contact() {
         subject: formData.subject,
         message: formData.message,
         type: "contact",
+        website: formData.website,
       });
       setSent(true);
     } catch (err) {
-      setError("Failed to send. Please email support@thebestcut.com directly.");
+      // Rate limit? Surface the friendly server message.
+      if (err?.response?.status === 429) {
+        setError(err.response.data?.detail || "Too many submissions — please wait a minute and try again.");
+      } else {
+        setError("Failed to send. Please email support@thebestcut.com directly.");
+      }
     } finally { setSending(false); }
   };
 
@@ -73,7 +82,7 @@ export default function Contact() {
               </div>
               <h2 className="text-2xl font-bold mb-2">Message Sent!</h2>
               <p className="text-[#141414b2] mb-6">We typically respond within 24 hours.</p>
-              <button onClick={() => { setSent(false); setFormData({ name: user?.name || "", email: user?.email || "", subject: "", message: "" }); }} className="btn-secondary">
+              <button onClick={() => { setSent(false); setFormData({ name: user?.name || "", email: user?.email || "", subject: "", message: "", website: "" }); }} className="btn-secondary">
                 Send Another Message
               </button>
             </div>
@@ -102,6 +111,20 @@ export default function Contact() {
                   className="input-field resize-none" rows={5} placeholder="Tell us more..." required data-testid="contact-message" />
               </div>
               {error && <p className="text-sm text-[#E63946]">{error}</p>}
+              {/* Honeypot — hidden from users + accessibility tree, catches naive bots.
+                  Positioned off-screen (not display:none) so autofill still targets
+                  it but real users never see or tab to it. */}
+              <div style={{ position: "absolute", left: "-10000px", top: "auto", width: "1px", height: "1px", overflow: "hidden" }} aria-hidden="true">
+                <label>Website (leave blank)</label>
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={formData.website}
+                  onChange={(e) => setFormData(prev => ({ ...prev, website: e.target.value }))}
+                />
+              </div>
               <button type="submit" disabled={sending} className="btn-primary w-full py-3.5 flex items-center justify-center gap-2 disabled:opacity-50" data-testid="contact-submit">
                 {sending ? <><Loader className="w-4 h-4 animate-spin" /> Sending...</> : <><Send className="w-4 h-4" /> Send Message</>}
               </button>

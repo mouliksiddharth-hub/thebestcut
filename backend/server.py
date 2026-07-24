@@ -44,6 +44,32 @@ LLM_API_KEY = GEMINI_API_KEY
 # Create the main app
 app = FastAPI(title="TheBestCut API", version="1.0.0")
 
+# Rate limiter — protects public abuse-prone endpoints (contact form,
+# Done-For-You lead intake). Key is client IP; when running behind an
+# ingress, `Request.client.host` resolves to the proxy so we prefer
+# X-Forwarded-For / X-Real-IP when present.
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+def _rate_key(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.headers.get("x-real-ip") or get_remote_address(request)
+
+limiter = Limiter(key_func=_rate_key)
+app.state.limiter = limiter
+
+@app.exception_handler(RateLimitExceeded)
+async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": "Too many submissions from this network — please wait a minute and try again.",
+        },
+    )
+
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
@@ -735,10 +761,19 @@ class TemplateRequestPayload(BaseModel):
     # Free-form context — surface (landing/templates), referrer, anything the
     # frontend wants to ship along with the lead.
     source: Optional[str] = "templates_page"
+    # Honeypot: real form clients leave this empty; naive bots fill every field.
+    # If non-empty we silently 200 so the bot logs a "delivered" and stops.
+    website: Optional[str] = ""
 
 @api_router.post("/template-requests")
+@limiter.limit("5/minute;20/hour")
 async def create_template_request(payload: TemplateRequestPayload, request: Request):
     """Done-For-You lead intake: persist the request and send an ops email."""
+    # Honeypot: silently succeed so the bot moves on.
+    if (payload.website or "").strip():
+        logger.info(f"Honeypot triggered on /template-requests from IP {_rate_key(request)}")
+        return {"request_id": "hp_" + uuid.uuid4().hex[:10], "ok": True}
+
     name = (payload.name or "").strip()
     email = (payload.email or "").strip()
     brief = (payload.brief or "").strip()
@@ -1459,10 +1494,23 @@ async def health():
 # ============ OPS EMAIL NOTIFICATIONS ============
 
 @api_router.post("/notify")
+@limiter.limit("5/minute;20/hour")
 async def send_notification(request: Request):
     """Route contact-form / support / admin / API-request / agency-request
-    submissions to the ops inbox via email, and persist a copy in DB."""
+    submissions to the ops inbox via email, and persist a copy in DB.
+
+    Rate limits: 5/min + 20/hour per IP. Also enforces a honeypot field
+    (`website`) — real form clients leave it empty; naive bots fill every
+    field. Non-empty means silently accept-drop (return 200 so the bot
+    stops retrying).
+    """
     body = await request.json()
+
+    # Honeypot: silently succeed so the bot logs a "delivered" and moves on.
+    if (body.get("website") or "").strip():
+        logger.info(f"Honeypot triggered on /notify from IP {_rate_key(request)}")
+        return {"sent": True}
+
     email = body.get("email", "unknown")
     message = body.get("message", "")
     msg_type = body.get("type", "contact")

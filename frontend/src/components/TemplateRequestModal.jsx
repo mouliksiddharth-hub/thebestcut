@@ -20,6 +20,8 @@ export default function TemplateRequestModal({ open, onClose, templateId, templa
   const [email, setEmail] = useState("");
   const [brand, setBrand] = useState("");
   const [brief, setBrief] = useState("");
+  // Honeypot — bots fill every field; real users never see this one.
+  const [honeypot, setHoneypot] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
@@ -65,10 +67,15 @@ export default function TemplateRequestModal({ open, onClose, templateId, templa
         brand: brand.trim(),
         brief: brief.trim(),
         source,
+        website: honeypot,
       });
       setDone(true);
     } catch (e) {
-      setError(e.response?.data?.detail || "Couldn't send — please try again.");
+      if (e?.response?.status === 429) {
+        setError(e.response.data?.detail || "Too many submissions — please wait a minute and try again.");
+      } else {
+        setError(e.response?.data?.detail || "Couldn't send — please try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -172,12 +179,26 @@ export default function TemplateRequestModal({ open, onClose, templateId, templa
               <p className="text-[11px] text-[#141414]/40 mt-1">{brief.length} chars · min 10</p>
             </div>
 
+            {/* Honeypot — off-screen, tab-index -1, aria-hidden. Real users
+                never see this; bots that autofill every field trip it. */}
+            <div style={{ position: "absolute", left: "-10000px", top: "auto", width: "1px", height: "1px", overflow: "hidden" }} aria-hidden="true">
+              <label>Website (leave blank)</label>
+              <input
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
             {error && (
               <p className="text-sm text-[#E63946] flex items-center gap-2" data-testid="template-request-error">{error}</p>
             )}
 
             <div className="flex items-center justify-between gap-3 pt-2">
-              <p className="text-[11px] text-[#141414]/40">Sent to our team via Slack — no spam.</p>
+              <p className="text-[11px] text-[#141414]/40">Sent to our team — replies in ~24 hours.</p>
               <button
                 onClick={submit}
                 disabled={submitting || !valid}
