@@ -41,6 +41,16 @@ body {
   min-height: 100vh;
 }
 
+/* Mobile-only safe area so the fixed WhatsApp floating pill (bottom-6 right-6)
+   never overlaps a page's last visible primary action (Submit, Send, Pay, etc).
+   Pill footprint = 24px offset + ~44px height = ~68px; padding gives generous
+   headroom without touching individual page components. */
+@media (max-width: 767px) {
+  body {
+    padding-bottom: 5rem;
+  }
+}
+
 h1, h2, h3, h4, h5, h6 {
   font-family: 'Inter', sans-serif;
   letter-spacing: -0.02em;

@@ -45,10 +45,7 @@ export default function Contact() {
       />
       <SiteNav />
 
-      {/* Extra bottom padding on mobile so the floating WhatsApp pill
-          (bottom-6 right-6) never overlaps the "Send Message" submit button
-          on short viewports. Desktop pill sits well below the form. */}
-      <main className="pt-28 pb-32 md:pb-20 px-6">
+      <main className="pt-28 pb-20 px-6">
         <div className="max-w-xl mx-auto">
           <div className="text-center mb-12">
             <h1 className="text-4xl font-black uppercase tracking-tight mb-4" style={{ letterSpacing: "-0.02em" }}>Get in Touch</h1>
