@@ -829,7 +829,7 @@ export default function LandingPage() {
                 The Filmmaking Pipeline
               </h2>
               <p className="text-[16px] sm:text-[18px] text-[#141414b2] max-w-2xl mx-auto leading-relaxed" style={{ letterSpacing: "-0.4px" }}>
-                We don't just generate videos. We apply the same rigorous filmmaking pipeline that agencies use —
+                We don&apos;t just generate videos. We apply the same rigorous filmmaking pipeline that agencies use —
                 scripting, casting, storyboarding — then accelerate it with AI.
               </p>
             </div>
