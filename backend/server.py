@@ -386,12 +386,17 @@ auth_routes.require_auth = require_auth
 payment_routes.require_auth = require_auth
 payment_routes.PRICING_PACKAGES = PRICING_PACKAGES
 
-async def send_ops_email(subject: str, html: str, text_preview: str = ""):
+async def send_ops_email(subject: str, html: str, text_preview: str = "", reply_to: Optional[str] = None):
     """Send an ops notification email to OPS_EMAIL.
 
     Replaces the old Slack-webhook fan-out. Non-blocking (`asyncio.to_thread`)
     so the FastAPI event loop stays responsive. Best-effort: never raises,
     logs on failure. Skips cleanly if RESEND_API_KEY is unset.
+
+    When `reply_to` is set (e.g. the customer's email from a contact form),
+    hitting Reply in Gmail routes the response directly to that address
+    instead of Resend's shared inbox — so ops can reply to prospects in one
+    tap without copy-pasting addresses.
     """
     api_key = os.environ.get("RESEND_API_KEY", "")
     ops_to = os.environ.get("OPS_EMAIL", "moulik.siddharth@gmail.com")
@@ -410,6 +415,10 @@ async def send_ops_email(subject: str, html: str, text_preview: str = ""):
         }
         if text_preview:
             params["text"] = text_preview
+        # Attach reply_to only when it looks like a real address — avoids
+        # sending an empty string that some SMTP relays reject.
+        if reply_to and "@" in reply_to and "." in reply_to.split("@")[-1]:
+            params["reply_to"] = reply_to
         await asyncio.to_thread(_resend.Emails.send, params)
     except Exception as e:
         logger.error(f"Ops email notification error: {e}")
@@ -590,6 +599,7 @@ async def simulate_video_generation(generation_id: str, user_email: str):
             + "</table>"
         ),
         text_preview=f"Video ready for {user_email} — {mock_output_url}",
+        reply_to=user_email,
     )
 
 
@@ -674,6 +684,7 @@ async def n8n_webhook_callback(generation_id: str, payload: N8NWebhookPayload):
                     + "</table>"
                 ),
                 text_preview=f"Video ready for {user['email']} — {payload.video_url}",
+                reply_to=user["email"],
             )
     else:
         await db.generations.update_one(
@@ -779,6 +790,7 @@ async def create_template_request(payload: TemplateRequestPayload, request: Requ
                 + f"<div style='margin-top:16px;padding:14px 16px;background:#faf9f6;border-left:3px solid #E63946;border-radius:6px;'><div style='color:#666;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;margin-bottom:8px;'>Brief</div><div style='color:#111;font-size:14px;line-height:1.5;'>{brief_html}</div></div>"
             ),
             text_preview=f"Done-For-You request from {name} <{email}> — {doc['template_label']}",
+            reply_to=email,
         )
     except Exception as e:
         logger.error(f"Ops email notify on template request failed: {e}")
@@ -1473,6 +1485,7 @@ async def send_notification(request: Request):
             + f"<div style='margin-top:16px;padding:14px 16px;background:#faf9f6;border-left:3px solid #E63946;border-radius:6px;'><div style='color:#666;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;margin-bottom:8px;'>Message</div><div style='color:#111;font-size:14px;line-height:1.5;'>{message_html[:5000]}</div></div>"
         ),
         text_preview=f"{pretty_type} from {name} <{email}>: {subject or message[:100]}",
+        reply_to=email if email and "@" in email else None,
     )
 
     # Persist a copy for the admin inbox regardless of email delivery
