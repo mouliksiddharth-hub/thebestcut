@@ -10,6 +10,8 @@ Disallow: /agency
 Disallow: /admin
 Disallow: /auth-callback
 Disallow: /api/
+Disallow: /create/
+Disallow: /generation/
 
 # Spammy AI scrapers we don't want training on the site copy
 User-agent: GPTBot
