@@ -68,7 +68,17 @@ const TOPUP = [
   { credits: "1,00,000", price: "1,50,000", perCredit: "1.5" },
 ];
 
-const CREDIT_COSTS = [
+// Finished video templates — end-to-end renders. Kept in sync with the
+// `credits_cost` fields in /app/backend/server.py TEMPLATES. Boss Talkies is
+// tiered — the backend charges based on the uploaded video's duration.
+const TEMPLATE_COSTS = [
+  { feature: "Brand Awareness", credits: "1,000" },
+  { feature: "Skincare Product Promo", credits: "1,500" },
+  { feature: "Boss Talkies (≤ 30s)", credits: "1,500" },
+  { feature: "Boss Talkies (30–60s)", credits: "3,000" },
+];
+
+const GENERATOR_COSTS = [
   { feature: "AI Script", credits: "50" },
   { feature: "AI Enhanced Script", credits: "100" },
   { feature: "Character (Realism)", credits: "200" },
@@ -181,14 +191,44 @@ export default function Pricing() {
           {/* Credit Costs Reference */}
           <div className="mb-20">
             <h2 className="text-2xl font-bold text-center mb-2">What Credits Get You</h2>
-            <p className="text-sm text-[#141414b2] text-center mb-8">Every generation costs credits. Here's the breakdown.</p>
-            <div className="max-w-lg mx-auto bg-[#f2f1ee] rounded-xl overflow-hidden">
-              {CREDIT_COSTS.map((c, i) => (
-                <div key={c.feature} className={`flex items-center justify-between px-6 py-3.5 ${i < CREDIT_COSTS.length - 1 ? "border-b border-black/[0.04]" : ""}`}>
-                  <span className="text-sm text-[#141414]/70">{c.feature}</span>
-                  <span className="text-sm font-bold">{c.credits} credits</span>
+            <p className="text-sm text-[#141414b2] text-center mb-8">Every generation costs credits. Here&apos;s the breakdown.</p>
+
+            <div className="max-w-lg mx-auto space-y-6">
+              {/* Finished video templates */}
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#141414]/40 mb-2 px-1">Finished video templates</p>
+                <div className="bg-[#f2f1ee] rounded-xl overflow-hidden">
+                  {TEMPLATE_COSTS.map((c, i) => (
+                    <div
+                      key={c.feature}
+                      className={`flex items-center justify-between px-6 py-3.5 ${i < TEMPLATE_COSTS.length - 1 ? "border-b border-black/[0.04]" : ""}`}
+                      data-testid={`pricing-template-${c.feature.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`}
+                    >
+                      <span className="text-sm text-[#141414]/70">{c.feature}</span>
+                      <span className="text-sm font-bold">{c.credits} credits</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+                <p className="text-[11px] text-[#141414]/40 mt-2 px-1 leading-relaxed">
+                  Boss Talkies is priced by the uploaded video length — you&apos;re charged the lower tier for videos up to 30 seconds.
+                </p>
+              </div>
+
+              {/* Individual generator tools */}
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#141414]/40 mb-2 px-1">Generator tools</p>
+                <div className="bg-[#f2f1ee] rounded-xl overflow-hidden">
+                  {GENERATOR_COSTS.map((c, i) => (
+                    <div
+                      key={c.feature}
+                      className={`flex items-center justify-between px-6 py-3.5 ${i < GENERATOR_COSTS.length - 1 ? "border-b border-black/[0.04]" : ""}`}
+                    >
+                      <span className="text-sm text-[#141414]/70">{c.feature}</span>
+                      <span className="text-sm font-bold">{c.credits} credits</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
