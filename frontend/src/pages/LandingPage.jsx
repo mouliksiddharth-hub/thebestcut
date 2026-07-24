@@ -33,7 +33,7 @@ const LOCKED_TEMPLATES = [
 const templateVideos = {
   ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
   ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
-  boss_talkies: { url: "/videos/boss_talkies.mp4?v=1" },
+  boss_talkies: { url: "/videos/boss_talkies.mp4?v=2" },
   cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=2" },
 };
 
