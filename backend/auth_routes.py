@@ -56,7 +56,8 @@ def _google_redirect_uri(request: Request) -> str:
 # never fully breaks the flow.
 _DEFAULT_FRONTEND_ORIGINS = (
     "https://thebestcut.com,"
-    "https://www.thebestcut.com"
+    "https://www.thebestcut.com,"
+    "https://thebestcut-3j1o.vercel.app"
 )
 
 
