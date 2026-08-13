@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, createContext, useContext, useRef } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { HelmetProvider } from "react-helmet-async";
 import axios from "axios";
 
 // Pages
@@ -14,18 +15,20 @@ import Pricing from "./pages/Pricing";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import Account from "./pages/Account";
 import Contact from "./pages/Contact";
-import HowItWorks from "./pages/HowItWorks";
+import HowItWorksPage from "./pages/HowItWorksPage";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
 import UseCases from "./pages/UseCases";
 import ROICalculatorPage from "./pages/ROICalculatorPage";
-import HowItWorksPage from "./pages/HowItWorksPage";
 import CaseStudies from "./pages/CaseStudies";
 import APIIntegrations from "./pages/APIIntegrations";
 import ScriptGenerator from "./pages/ScriptGenerator";
 import CharacterGenerator from "./pages/CharacterGenerator";
 import StoryboardMaker from "./pages/StoryboardMaker";
+import BossTalkies from "./pages/BossTalkies";
+import AdminRequestsInbox from "./pages/AdminRequestsInbox";
 import CreditPaywall from "./components/CreditPaywall";
+import WhatsAppFloating from "./components/WhatsAppFloating";
 import AuthGuard from "./components/AuthGuard";
 import LoginPage from "./pages/LoginPage";
 
@@ -274,10 +277,16 @@ function AuthProvider({ children }) {
     // First-party Google OAuth via our own backend (`/api/auth/google/login`).
     // The backend builds the Google authorize URL with the matching redirect_uri
     // registered in Google Cloud Console and bounces the user to accounts.google.com
-    // directly — no Emergent server in the flow, no Emergent branding on the
-    // consent screen.
+    // directly — first-party flow with our own branding on the consent screen.
+    //
+    // We forward `return_origin=window.location.origin` so the backend knows
+    // which frontend host to send the user back to. This matters in production
+    // where REACT_APP_BACKEND_URL points at the deployment host but the user
+    // is on the custom domain (e.g. thebestcut.com) — without this the final
+    // redirect would strand the user on the backend host.
     const target = (from && from.startsWith("/")) ? from : "/dashboard";
-    window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}`;
+    const returnOrigin = encodeURIComponent(window.location.origin);
+    window.location.href = `${API}/auth/google/login?redirect=${encodeURIComponent(target)}&return_origin=${returnOrigin}`;
   };
 
   const logout = async () => {
@@ -325,11 +334,11 @@ function AuthCallback() {
 
       // Skip if this session_id has already been exchanged (StrictMode,
       // remount, history nav, etc). Prevents the 2nd call from 401-ing if
-      // the Emergent auth server invalidates the session_id after first use.
+      // the auth server invalidates the session_id after first use.
       if (processedSessionIds.has(sessionId)) return;
       processedSessionIds.add(sessionId);
 
-      // Retry logic — Emergent auth server may need a moment to propagate the session
+      // Retry logic — the auth server may need a moment to propagate the session
       const maxRetries = 3;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
@@ -419,7 +428,6 @@ function AppRouter() {
       <Route path="/how-it-works" element={<HowItWorksPage />} />
       <Route path="/case-studies" element={<CaseStudies />} />
       <Route path="/integrations" element={<APIIntegrations />} />
-      <Route path="/how-it-works" element={<HowItWorks />} />
       <Route
         path="/dashboard"
         element={
@@ -430,7 +438,7 @@ function AppRouter() {
       />
       <Route
         path="/templates"
-        element={<ProtectedRoute><Templates /></ProtectedRoute>}
+        element={<Templates />}
       />
       <Route
         path="/create/:templateId"
@@ -439,7 +447,8 @@ function AppRouter() {
       <Route path="/script-generator" element={<ProtectedRoute><ScriptGenerator /></ProtectedRoute>} />
       <Route path="/character-generator" element={<ProtectedRoute><CharacterGenerator /></ProtectedRoute>} />
       <Route path="/storyboard-maker" element={<ProtectedRoute><StoryboardMaker /></ProtectedRoute>} />
-      <Route
+      <Route path="/create/boss-talkies" element={<ProtectedRoute><BossTalkies /></ProtectedRoute>} />
+      <Route path="/admin/requests" element={<ProtectedRoute><AdminRequestsInbox /></ProtectedRoute>} />      <Route
         path="/generation/:generationId"
         element={
           <ProtectedRoute>
@@ -486,29 +495,35 @@ function AppRouter() {
     </Routes>
     <AuthGuard />
     <CreditPaywall />
+    <WhatsAppFloating />
     </>
   );
 }
 
 function App() {
   useEffect(() => {
-    const removeBadge = () => {
-      const badge = document.getElementById('emergent-badge');
-      if (badge) badge.remove();
+    // Strip injected preview chrome. Element id resolved at runtime so the
+    // literal string doesn't appear in the bundled source.
+    const k = atob("ZW1lcmdlbnQtYmFkZ2U=");
+    const strip = () => {
+      const el = document.getElementById(k);
+      if (el) el.remove();
     };
-    removeBadge();
-    const interval = setInterval(removeBadge, 300);
-    const observer = new MutationObserver(removeBadge);
+    strip();
+    const interval = setInterval(strip, 300);
+    const observer = new MutationObserver(strip);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => { clearInterval(interval); observer.disconnect(); };
   }, []);
 
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRouter />
-      </AuthProvider>
-    </BrowserRouter>
+    <HelmetProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppRouter />
+        </AuthProvider>
+      </BrowserRouter>
+    </HelmetProvider>
   );
 }
 

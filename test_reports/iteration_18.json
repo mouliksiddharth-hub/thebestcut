@@ -1,0 +1,59 @@
+{
+  "summary": "Boss Talkies E2E review. Backend 11/11 pass: /api/templates (category=self_serve, cost=2500, route=/create/boss-talkies), /me/boss-talkies-profile (401 anon / 200 authed), /upload/media (image+audio happy path, bad mimetype 400, unknown kind 400, anon 401), POST /generations (admin bypass works, n8n dispatch happy-path returns generation_id, invalid template_id 404), webhook /api/webhook/n8n/{id} persists boss_talkies_voice_id / audio_sample_url / logo_url / video_url onto user document. Frontend: Landing tile + poster image load correctly (720x1280 PNG), Templates page correctly groups Boss Talkies under SELF-SERVE with 'Open Generator' button, /create/boss-talkies form renders all 18 expected testids, audio source switch works, URL protocol validation works, ProtectedRoute redirects anon to /login. CRITICAL UI bug: BossTalkies.jsx line 69 reads user?.credits but /auth/me returns credits_remaining - EVERY user (including admins with is_admin=true) sees 'Need 2,500 more credits' and the submit button is disabled, blocking submissions via UI.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "BossTalkies.jsx (line 69)",
+        "issue": "Reads user?.credits but /auth/me returns credits_remaining. credits always evaluates to 0, submit button label reads 'Need 2,500 more credits' and is disabled for every user (including admins with is_admin=true). Spec requires label 'Generate - 2,500 credits'.",
+        "selector": "[data-testid=\"boss-talkies-submit\"]",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "BossTalkies.jsx (initial form state)",
+        "issue": "Form defaults to hardcoded personal data: name='Nitin Raj', designation='Founder & CEO', company_website='https://yourcompany.com'. Should be empty strings with placeholder attributes.",
+        "selector": "[data-testid=\"boss-talkies-name\"]",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Boss Talkies submit",
+        "issue": "Frontend gating uses wrong credit field name AND ignores is_admin flag. Backend bypass works (verified via direct POST /api/generations) but no user can submit through the form.",
+        "affected_selectors": ["[data-testid=\"boss-talkies-submit\"]"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_boss_talkies.py",
+    "/app/test_reports/pytest/pytest_boss_talkies.xml"
+  ],
+  "action_items": [
+    "FIX (HIGH): In /app/frontend/src/pages/BossTalkies.jsx line 69, change `const credits = user?.credits ?? 0;` to `const credits = user?.credits_remaining ?? 0;` AND change line 71 to `const insufficientCredits = !user?.is_admin && credits < cost;` so admins always see 'Generate - 2,500 credits' regardless of balance.",
+    "FIX (MEDIUM): Remove hardcoded personal defaults ('Nitin Raj', 'Founder & CEO', 'https://yourcompany.com') from initial form state - use empty strings + placeholder attributes.",
+    "(optional) Strengthen company_website validation - currently only startsWith('http'); use URL constructor or regex."
+  ],
+  "critical_code_review_comments": [
+    "BossTalkies.jsx reads user?.credits while /auth/me serializes credits_remaining - field-name mismatch. Recommend grep for user?.credits across /app/frontend/src to unify naming.",
+    "Frontend ignores is_admin flag returned by /auth/me when computing insufficientCredits - admin bypass must mirror server-side ADMIN_EMAILS logic.",
+    "Hardcoded user defaults in form state expose a real person's identity.",
+    "Webhook payload expects status='complete' (not 'completed') - confirmed via DB read; document or accept both."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_boss_talkies.py"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "85%"
+  },
+  "test_credentials": "Admin: moulik.siddharth@gmail.com (in ADMIN_EMAILS). Seeded 24h session token via direct MongoDB insert. Boss Talkies user fields cleared, credits set to 10000 for retest.",
+  "seed_data_creation": "Inserted user_sessions row for admin; one live Boss Talkies generation POST (n8n webhook fired once, per instructions); webhook test created synthetic gen_bt_smoke_* document. boss_talkies_* fields on admin user reset post-test; credits set to 10000.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend solid - do not re-run /api/generations happy-path against n8n; reuse synthetic webhook flow in test_boss_talkies.py::TestWebhookPersistsUserAssets. Frontend critical bug is a ~2-line fix in BossTalkies.jsx (line 69+71). After fix, re-run a Playwright check that asserts submit button label contains 'Generate' and '2,500' for an authed admin. Token-mint snippet preserved in test_boss_talkies.py admin_token fixture.",
+  "rca_of_the_issue": "BossTalkies.jsx uses user?.credits to gate submit, but /api/auth/me serializes the field as credits_remaining. credits is therefore always undefined, coalesced to 0, insufficientCredits=true for every user, submit button stuck on 'Need 2,500 more credits' and disabled. Frontend also never reads is_admin flag, so admin bypass (working on backend) cannot be exercised through the UI. Reproduction: log in (admin or not) -> /create/boss-talkies -> observe disabled submit. Mitigation: rename to credits_remaining and gate on !user?.is_admin && credits_remaining < cost."
+}

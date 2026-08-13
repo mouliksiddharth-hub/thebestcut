@@ -3,7 +3,6 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from datetime import datetime, timezone, timedelta
 import uuid
-import asyncio
 import httpx
 import logging
 import os
@@ -35,10 +34,8 @@ GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 def _google_redirect_uri(request: Request) -> str:
     """Build the OAuth redirect URI from the live request origin.
 
-    Must exactly match an entry in Google Cloud Console → OAuth client →
-    "Authorized redirect URIs". Currently registered:
-      - https://thebestcut.com/api/auth/google/callback
-      - https://bestcut-continue.preview.emergentagent.com/api/auth/google/callback
+    Must exactly match an entry registered in Google Cloud Console under
+    "Authorized redirect URIs" for the OAuth client.
 
     The backend runs behind a Kubernetes/Cloudflare ingress that terminates
     TLS, so `request.url.scheme` is `http` internally. We honour the
@@ -51,22 +48,60 @@ def _google_redirect_uri(request: Request) -> str:
     return f"{proto}://{host}/api/auth/google/callback"
 
 
+# Allowlist of frontend origins we'll bounce users back to after OAuth.
+# Pulled from `ALLOWED_FRONTEND_ORIGINS` env (comma-separated) — set this to
+# include every host your SPA is served from (custom domain + any
+# platform-assigned preview/staging URLs). We always fall back to deriving
+# the origin from the live request as a last resort, so missing config
+# never fully breaks the flow.
+_DEFAULT_FRONTEND_ORIGINS = (
+    "https://thebestcut.com,"
+    "https://www.thebestcut.com"
+)
+
+
+def _allowed_frontend_origins() -> set[str]:
+    raw = os.environ.get("ALLOWED_FRONTEND_ORIGINS") or _DEFAULT_FRONTEND_ORIGINS
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
+def _safe_return_origin(candidate: str | None, request: Request) -> str:
+    """Return `candidate` only if it's in the allowlist, else derive from request."""
+    if candidate:
+        c = candidate.strip().rstrip("/")
+        if c in _allowed_frontend_origins():
+            return c
+        logger.warning(f"return_origin {c!r} not in allowlist — falling back to request host")
+    proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host") or request.url.netloc
+    return f"{proto}://{host}"
+
+
 @router.get("/google/login")
-async def google_login(request: Request, redirect: str = "/dashboard"):
+async def google_login(request: Request, redirect: str = "/dashboard", return_origin: str = ""):
     """Kick off the Google OAuth Authorization Code flow.
 
     Issues a CSRF-protection `state` token, stashes the user's post-login
     redirect target alongside it in MongoDB (5-min TTL), and redirects the
     browser to Google's consent screen.
+
+    `return_origin` (validated against allowlist) lets the frontend tell us
+    which host to bounce the user back to. Critical in production where the
+    user's custom domain (thebestcut.com) differs from the deployment host
+    that REACT_APP_BACKEND_URL points at — without this the final redirect
+    would strand the user on the backend host.
     """
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
     if not client_id:
         raise HTTPException(status_code=500, detail="Google OAuth not configured")
 
+    safe_origin = _safe_return_origin(return_origin or None, request)
+
     state = secrets.token_urlsafe(32)
     await db.oauth_login_states.insert_one({
         "state": state,
         "redirect": redirect,
+        "return_origin": safe_origin,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
     })
@@ -144,15 +179,16 @@ async def google_callback(request: Request, code: str = "", state: str = ""):
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
     })
 
-    # The SPA's existing AuthCallback page already handles `#session_id=...`
-    # in the URL fragment, so by sending the user back to the SAME path that
-    # already worked under Emergent we get zero frontend changes.
+    # The SPA's existing AuthCallback page handles `#session_id=...` in the
+    # URL fragment, so we send the user back to the same path the SPA expects.
     target = state_doc.get("redirect") or "/dashboard"
     if not target.startswith("/"):
         target = "/dashboard"
-    proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
-    host = request.headers.get("x-forwarded-host") or request.url.netloc
-    return RedirectResponse(f"{proto}://{host}{target}#session_id={one_time_id}")
+    # Prefer the frontend origin the user came from (validated at /login time);
+    # fall back to deriving from the callback request if it's missing (e.g.
+    # stale state docs from before this change rolled out).
+    origin = state_doc.get("return_origin") or _safe_return_origin(None, request)
+    return RedirectResponse(f"{origin}{target}#session_id={one_time_id}")
 
 
 class SessionRequest(BaseModel):
@@ -163,54 +199,24 @@ class SessionRequest(BaseModel):
 async def process_session(request: SessionRequest, response: Response):
     """Exchange a one-time session_id for a persistent session_token.
 
-    Handles BOTH sources of session_id transparently:
-      1. NEW path — internal one-time IDs minted by our `/google/callback`
-         endpoint above (looked up in MongoDB collection
-         `oauth_login_sessions`). This is the active first-party Google flow.
-      2. LEGACY path — Emergent-managed OAuth (`demobackend.emergentagent.com`).
-         Kept as a fallback so any in-flight Emergent sessions during cutover
-         still work.
+    The one-time id is minted by our `/google/callback` endpoint above and
+    looked up in the `oauth_login_sessions` collection. It is single-use
+    and expires after a few minutes.
     """
-    data = None
-    # Path 1 — our own one-time session id
     oauth_row = await db.oauth_login_sessions.find_one({"session_id": request.session_id}, {"_id": 0})
-    if oauth_row:
-        if datetime.fromisoformat(oauth_row["expires_at"]) < datetime.now(timezone.utc):
-            await db.oauth_login_sessions.delete_one({"session_id": request.session_id})
-            raise HTTPException(status_code=401, detail="Login link expired, please sign in again")
-        await db.oauth_login_sessions.delete_one({"session_id": request.session_id})  # single-use
-        data = {
-            "email": oauth_row["email"],
-            "name": oauth_row.get("name"),
-            "picture": oauth_row.get("picture"),
-            "session_token": secrets.token_urlsafe(32),  # mint a fresh long-lived token
-        }
-
-    # Path 2 — legacy Emergent flow (kept as a fallback for any unfinished sessions)
-    if not data:
-        last_error = None
-        for attempt in range(3):
-            try:
-                async with httpx.AsyncClient() as client_http:
-                    resp = await client_http.get(
-                        "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-                        headers={"X-Session-ID": request.session_id}
-                    )
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        break
-                    else:
-                        last_error = f"Status {resp.status_code}"
-                        logger.warning(f"Auth session exchange attempt {attempt+1}/3 failed: {last_error}")
-            except httpx.RequestError as e:
-                last_error = str(e)
-                logger.warning(f"Auth session exchange attempt {attempt+1}/3 error: {last_error}")
-            if attempt < 2:
-                await asyncio.sleep(1)
-
-    if not data:
-        logger.error(f"Auth session exchange failed after 3 attempts: {last_error}")
+    if not oauth_row:
         raise HTTPException(status_code=401, detail="Invalid session")
+    if datetime.fromisoformat(oauth_row["expires_at"]) < datetime.now(timezone.utc):
+        await db.oauth_login_sessions.delete_one({"session_id": request.session_id})
+        raise HTTPException(status_code=401, detail="Login link expired, please sign in again")
+    await db.oauth_login_sessions.delete_one({"session_id": request.session_id})  # single-use
+
+    data = {
+        "email": oauth_row["email"],
+        "name": oauth_row.get("name"),
+        "picture": oauth_row.get("picture"),
+        "session_token": secrets.token_urlsafe(32),
+    }
 
     email = data.get("email")
     name = data.get("name")

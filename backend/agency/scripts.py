@@ -144,7 +144,7 @@ async def upload_script_file(project_id: str, request: Request):
         await _charge_or_block(user, 'script_upload_parse')
         try:
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"script_parse_{uuid.uuid4().hex[:8]}",
                 system_message="You parse raw text into structured video ad script format. Return ONLY a valid JSON array."
             ).with_model("openai", "gpt-4o-mini")
@@ -216,7 +216,7 @@ async def write_script(project_id: str, body: WriteScriptRequest, request: Reque
         await _charge_or_block(user, 'script_write')
         try:
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"script_write_{uuid.uuid4().hex[:8]}",
                 system_message="You parse raw text into structured video ad script format. Return ONLY a valid JSON array."
             ).with_model("openai", "gpt-4o-mini")
@@ -289,7 +289,7 @@ async def enhance_script(project_id: str, body: EnhanceScriptRequest, request: R
     await _charge_or_block(user, 'script_enhance')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"script_enhance_{uuid.uuid4().hex[:8]}",
             system_message="You are a professional video ad scriptwriter. Enhance rough text into a polished, production-ready script with proper speakers, timing, and direction notes."
         ).with_model("openai", "gpt-4o-mini")
@@ -372,7 +372,7 @@ async def generate_script(project_id: str, request: Request):
     await _charge_or_block(user, 'script_generate')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"script_gen_{uuid.uuid4().hex[:8]}",
             system_message="You are a script writer for video ads. Write natural, engaging scripts based on briefs and reference material."
         ).with_model("openai", "gpt-4o-mini")

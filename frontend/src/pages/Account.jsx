@@ -1,13 +1,13 @@
 import { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { 
-  ArrowLeft, User, Mail, CreditCard, Video, 
+import { Link } from "react-router-dom";
+import {
+  User, Mail, CreditCard, Video,
   Trash2, LogOut, AlertTriangle, ExternalLink
 } from "lucide-react";
 import { api, useAuth } from "../App";
+import DashboardLayout from "../components/DashboardLayout";
 
 export default function Account() {
-  const navigate = useNavigate();
   const { user, logout, refreshUser } = useAuth();
   const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -68,24 +68,14 @@ export default function Account() {
   const currentTier = tierDetails[account?.tier] || tierDetails.starter;
 
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="fixed top-0 left-0 right-0 z-50 glass">
-        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button 
-            onClick={() => navigate("/dashboard")}
-            className="p-2 rounded-lg hover:bg-black/[0.06] transition-colors"
-            data-testid="back-btn"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold">Account Settings</h1>
-          </div>
+    <DashboardLayout>
+      <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-xl border-b border-black/[0.06] lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none">
+        <div className="max-w-4xl mx-auto px-6 py-5 lg:py-8 flex items-center gap-4 pt-20 lg:pt-8">
+          <h1 className="text-2xl lg:text-3xl font-bold tracking-tight">Account Settings</h1>
         </div>
       </header>
 
-      <main className="pt-24 pb-20 px-6 max-w-2xl mx-auto">
+      <div className="px-6 pb-20 max-w-2xl mx-auto">
         {/* Profile Section */}
         <div className="card p-6 mb-6">
           <div className="flex items-center gap-4 mb-6">
@@ -247,7 +237,7 @@ export default function Account() {
             </p>
           </div>
         </div>
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

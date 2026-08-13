@@ -45,11 +45,11 @@ async def submit_brief(project_id: str, req: BriefSubmitRequest, request: Reques
     parsed_data = {}
     ai_summary = ""
     
-    if _s.EMERGENT_LLM_KEY:
+    if _s.LLM_API_KEY:
         await _charge_or_block(user, 'brief_parse')
         try:
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"brief_parse_{uuid.uuid4().hex[:8]}",
                 system_message="You are a creative brief analyst for video ad projects. Extract structured information from briefs and return valid JSON only."
             ).with_model("openai", "gpt-4o-mini")
@@ -201,12 +201,12 @@ async def upload_brand_guidelines(project_id: str, request: Request, file: Uploa
     
     # If text-readable, generate AI summary
     ai_summary = ""
-    if ext in ["txt"] and _s.EMERGENT_LLM_KEY:
+    if ext in ["txt"] and _s.LLM_API_KEY:
         await _charge_or_block(user, 'brief_brand_guidelines_parse')
         try:
             text_content = content.decode("utf-8", errors="ignore")[:3000]
             chat = LlmChat(
-                api_key=_s.EMERGENT_LLM_KEY,
+                api_key=_s.LLM_API_KEY,
                 session_id=f"brand_sum_{uuid.uuid4().hex[:8]}",
                 system_message="You summarize brand guidelines into concise, actionable briefs for creative teams."
             ).with_model("openai", "gpt-4o-mini")
@@ -247,13 +247,13 @@ async def summarize_brand_guidelines(project_id: str, request: Request):
     body = await request.json()
     manual_text = body.get("text", "")
     
-    if not manual_text and not _s.EMERGENT_LLM_KEY:
+    if not manual_text and not _s.LLM_API_KEY:
         raise HTTPException(status_code=400, detail="Provide text or enable AI")
     
     await _charge_or_block(user, 'brief_brand_guidelines_summary')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"brand_sum_{uuid.uuid4().hex[:8]}",
             system_message="You summarize brand guidelines into concise, actionable briefs for creative teams."
         ).with_model("openai", "gpt-4o-mini")

@@ -114,7 +114,7 @@ async def delete_project(project_id: str, request: Request):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Authorization: project owner, agency admin, or Emergent admin may delete.
+    # Authorization: project owner, agency admin, or platform super-admin may delete.
     member = await _s.db.agency_members.find_one(
         {"user_id": user["user_id"], "agency_id": project.get("agency_id")},
         {"_id": 0},

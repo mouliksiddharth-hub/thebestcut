@@ -39,17 +39,43 @@ razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 # LLM key for image analysis
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 # Kept for backward compatibility within this file & agency_routes init signature
-EMERGENT_LLM_KEY = GEMINI_API_KEY
+LLM_API_KEY = GEMINI_API_KEY
 
 # Create the main app
 app = FastAPI(title="TheBestCut API", version="1.0.0")
+
+# Rate limiter — protects public abuse-prone endpoints (contact form,
+# Done-For-You lead intake). Key is client IP; when running behind an
+# ingress, `Request.client.host` resolves to the proxy so we prefer
+# X-Forwarded-For / X-Real-IP when present.
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+def _rate_key(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.headers.get("x-real-ip") or get_remote_address(request)
+
+limiter = Limiter(key_func=_rate_key)
+app.state.limiter = limiter
+
+@app.exception_handler(RateLimitExceeded)
+async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": "Too many submissions from this network — please wait a minute and try again.",
+        },
+    )
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
 # Import and init agency routes
 from agency_routes import router as agency_router, init as agency_init
-agency_init(db, EMERGENT_LLM_KEY, UPLOADS_DIR)
+agency_init(db, LLM_API_KEY, UPLOADS_DIR)
 api_router.include_router(agency_router)
 
 # Import and init generator routes
@@ -194,9 +220,8 @@ TEMPLATES = [
         "is_live": True,
         "phase": 1,
         "best_for": "E-commerce, D2C, consumer goods",
-        "duration_seconds": 30,
-        "duration_locked": True,
-        "credits_cost": 2000
+        "credits_cost": 1500,
+        "category": "done_for_you"
     },
     {
         "template_id": "ugc_without_product",
@@ -210,6 +235,20 @@ TEMPLATES = [
         "duration_seconds": 15,
         "duration_locked": True,
         "credits_cost": 1000
+    },
+    {
+        "template_id": "boss_talkies",
+        "name": "Boss Talkies",
+        "description": "Founder/exec talking-head video with your voice, logo and brand styling — generated from a single take.",
+        "example_video_url": "",
+        "example_thumbnail_url": "",
+        "is_live": True,
+        "phase": 1,
+        "best_for": "Founders, execs, thought leaders",
+        "category": "self_serve",
+        "duration_seconds": 60,
+        "credits_cost": 1500,
+        "route": "/create/boss-talkies"
     },
     {
         "template_id": "script_generator",
@@ -300,9 +339,10 @@ TEMPLATES = [
         "description": "High-end brand film with cinematic production quality",
         "example_video_url": "",
         "example_thumbnail_url": "",
-        "is_live": False,
+        "is_live": True,
         "phase": 2,
-        "best_for": "High-end brand film"
+        "best_for": "High-end brand film",
+        "category": "done_for_you"
     },
     {
         "template_id": "app_demo_walk",
@@ -372,22 +412,70 @@ auth_routes.require_auth = require_auth
 payment_routes.require_auth = require_auth
 payment_routes.PRICING_PACKAGES = PRICING_PACKAGES
 
-async def send_slack_notification(text: str, blocks: Optional[list] = None):
-    """Post a message to the Slack webhook (replaces all email notifications)."""
-    webhook = os.environ.get("SLACK_WEBHOOK_URL", "")
-    if not webhook:
-        logger.warning("SLACK_WEBHOOK_URL not set — notification skipped")
+async def send_ops_email(subject: str, html: str, text_preview: str = "", reply_to: Optional[str] = None):
+    """Send an ops notification email to OPS_EMAIL.
+
+    Replaces the old Slack-webhook fan-out. Non-blocking (`asyncio.to_thread`)
+    so the FastAPI event loop stays responsive. Best-effort: never raises,
+    logs on failure. Skips cleanly if RESEND_API_KEY is unset.
+
+    When `reply_to` is set (e.g. the customer's email from a contact form),
+    hitting Reply in Gmail routes the response directly to that address
+    instead of Resend's shared inbox — so ops can reply to prospects in one
+    tap without copy-pasting addresses.
+    """
+    api_key = os.environ.get("RESEND_API_KEY", "")
+    ops_to = os.environ.get("OPS_EMAIL", "moulik.siddharth@gmail.com")
+    sender = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+    if not api_key:
+        logger.warning("RESEND_API_KEY not set — ops notification skipped")
         return
-    payload = {"text": text}
-    if blocks:
-        payload["blocks"] = blocks
     try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(webhook, json=payload, timeout=10)
-            if resp.status_code != 200:
-                logger.error(f"Slack notification failed: {resp.status_code} {resp.text}")
+        import resend as _resend
+        _resend.api_key = api_key
+        params = {
+            "from": f"The Best Cut Ops <{sender}>",
+            "to": [ops_to],
+            "subject": subject,
+            "html": html,
+        }
+        if text_preview:
+            params["text"] = text_preview
+        # Attach reply_to only when it looks like a real address — avoids
+        # sending an empty string that some SMTP relays reject.
+        if reply_to and "@" in reply_to and "." in reply_to.split("@")[-1]:
+            params["reply_to"] = reply_to
+        await asyncio.to_thread(_resend.Emails.send, params)
     except Exception as e:
-        logger.error(f"Slack notification error: {e}")
+        logger.error(f"Ops email notification error: {e}")
+
+
+def _email_row(label: str, value: str) -> str:
+    """Single label/value row for the ops-email HTML tables."""
+    return (
+        f'<tr><td style="padding:6px 10px 6px 0;color:#666;font-size:13px;'
+        f'vertical-align:top;width:120px;">{label}</td>'
+        f'<td style="padding:6px 0;color:#111;font-size:14px;">{value}</td></tr>'
+    )
+
+
+def _email_shell(title: str, inner_html: str) -> str:
+    """Wrap ops-email content in a table-based shell for maximum client support."""
+    return f"""\
+<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:#f5f3ee;padding:32px 12px;">
+  <table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.06);">
+    <tr><td style="padding:20px 24px;background:#141414;color:#ffffff;">
+      <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#E63946;font-weight:700;">The Best Cut</div>
+      <div style="font-size:20px;font-weight:700;margin-top:4px;">{title}</div>
+    </td></tr>
+    <tr><td style="padding:24px;color:#141414;">
+      {inner_html}
+    </td></tr>
+    <tr><td style="padding:14px 24px;background:#fafafa;color:#999;font-size:11px;">
+      Sent from thebestcut.com · <a href="https://thebestcut.com" style="color:#999;text-decoration:underline;">thebestcut.com</a>
+    </td></tr>
+  </table>
+</div>"""
 
 async def simulate_video_generation(generation_id: str, user_email: str):
     """Simulate video generation process — fires webhook to n8n if configured, otherwise mocks progress"""
@@ -403,7 +491,11 @@ async def simulate_video_generation(generation_id: str, user_email: str):
     # N8N webhook URLs — configure these in .env or set them here
     n8n_webhooks = {
         "ugc_with_product": os.environ.get("N8N_WEBHOOK_UGC_WITH_PRODUCT", ""),
-        "ugc_without_product": os.environ.get("N8N_WEBHOOK_UGC_WITHOUT_PRODUCT", "")
+        "ugc_without_product": os.environ.get("N8N_WEBHOOK_UGC_WITHOUT_PRODUCT", ""),
+        "boss_talkies": os.environ.get(
+            "N8N_WEBHOOK_BOSS_TALKIES",
+            "https://n8n-production-cb0b9.up.railway.app/webhook/boss-talkies-v3",
+        ),
     }
     
     webhook_url = n8n_webhooks.get(template_id, "")
@@ -428,42 +520,59 @@ async def simulate_video_generation(generation_id: str, user_email: str):
             "callback_url": callback_url,
             **input_data
         }
+
+        # For Boss Talkies returning users: auto-inject the saved voice id so
+        # the pipeline can skip the (slow + expensive) voice-cloning step.
+        if template_id == "boss_talkies" and not payload.get("existing_voice_id"):
+            user_row = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
+            saved_voice = (user_row or {}).get("boss_talkies_voice_id")
+            if saved_voice:
+                payload["existing_voice_id"] = saved_voice
+                logger.info(f"Boss Talkies: reusing saved voice {saved_voice} for {gen['user_id']}")
         
-        # Convert locally-hosted images to publicly accessible URLs
-        # Upload to Cloudinary directly so n8n pipeline can use them
-        for field in ["logo_url", "product_image_url"]:
+        # Convert locally-hosted assets to publicly accessible URLs by
+        # uploading to Cloudinary so the n8n pipeline can fetch them.
+        # Field allowlist covers every template that ships uploads through us.
+        image_fields = ["logo_url", "product_image_url", "user_logo_url"]
+        video_fields = ["user_video_url"]
+        audio_fields = ["user_audio_url", "clone_sample_url"]
+
+        async def _upload_to_cloudinary(field: str, resource_type: str, folder: str):
             url = payload.get(field, "")
-            if url and "/api/uploads/" in url:
-                filename = url.split("/api/uploads/")[-1]
-                filepath = UPLOADS_DIR / filename
-                if filepath.exists():
-                    try:
-                        with open(filepath, "rb") as f:
-                            img_bytes = f.read()
-                        
-                        # Upload using multipart form data (not data URI)
-                        import io
-                        files = {"file": (filename, io.BytesIO(img_bytes))}
-                        form_data = {
-                            "upload_preset": "shaadi",
-                            "folder": "brand-logos" if "logo" in field else "product-images"
-                        }
-                        
-                        async with httpx.AsyncClient(timeout=30.0) as cl:
-                            cloud_resp = await cl.post(
-                                "https://api.cloudinary.com/v1_1/dn7rqid7o/image/upload",
-                                files=files,
-                                data=form_data
-                            )
-                            if cloud_resp.status_code == 200:
-                                cloud_url = cloud_resp.json().get("secure_url", "")
-                                if cloud_url:
-                                    payload[field] = cloud_url
-                                    logger.info(f"Uploaded {field} to Cloudinary: {cloud_url}")
-                            else:
-                                logger.warning(f"Cloudinary upload failed for {field}: {cloud_resp.text}")
-                    except Exception as e:
-                        logger.warning(f"Failed to upload {field} to Cloudinary: {e}")
+            if not url or "/api/uploads/" not in url:
+                return
+            filename = url.split("/api/uploads/")[-1]
+            filepath = UPLOADS_DIR / filename
+            if not filepath.exists():
+                return
+            try:
+                with open(filepath, "rb") as f:
+                    file_bytes = f.read()
+                import io
+                files = {"file": (filename, io.BytesIO(file_bytes))}
+                form_data = {"upload_preset": "shaadi", "folder": folder}
+                async with httpx.AsyncClient(timeout=120.0) as cl:
+                    cloud_resp = await cl.post(
+                        f"https://api.cloudinary.com/v1_1/dn7rqid7o/{resource_type}/upload",
+                        files=files, data=form_data,
+                    )
+                    if cloud_resp.status_code == 200:
+                        cloud_url = cloud_resp.json().get("secure_url", "")
+                        if cloud_url:
+                            payload[field] = cloud_url
+                            logger.info(f"Uploaded {field} to Cloudinary ({resource_type}): {cloud_url}")
+                    else:
+                        logger.warning(f"Cloudinary upload failed for {field}: {cloud_resp.text[:200]}")
+            except Exception as e:
+                logger.warning(f"Failed to upload {field} to Cloudinary: {e}")
+
+        for f in image_fields:
+            await _upload_to_cloudinary(f, "image", "brand-logos" if "logo" in f else "product-images")
+        for f in video_fields:
+            await _upload_to_cloudinary(f, "video", "user-videos")
+        for f in audio_fields:
+            # Cloudinary 'video' resource_type also accepts audio files.
+            await _upload_to_cloudinary(f, "video", "user-audio")
         
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -505,12 +614,29 @@ async def simulate_video_generation(generation_id: str, user_email: str):
         }}
     )
     
-    await send_slack_notification(
-        text=f":white_check_mark: Video ready for *{user_email}* (generation `{generation_id}`) — {mock_output_url}"
+    await send_ops_email(
+        subject=f"✓ Video ready — {user_email}",
+        html=_email_shell(
+            "Video render complete",
+            "<table cellpadding='0' cellspacing='0' border='0' width='100%'>"
+            + _email_row("User", user_email)
+            + _email_row("Generation", f"<code>{generation_id}</code>")
+            + _email_row("Output", f'<a href="{mock_output_url}">{mock_output_url}</a>')
+            + "</table>"
+        ),
+        text_preview=f"Video ready for {user_email} — {mock_output_url}",
+        reply_to=user_email,
     )
 
 
 # ============ N8N WEBHOOK CALLBACK ============
+
+class BossTalkiesAssets(BaseModel):
+    logo_url: Optional[str] = None
+    video_url: Optional[str] = None
+    audio_sample_url: Optional[str] = None
+    cloned_voice_id: Optional[str] = None
+
 
 class N8NWebhookPayload(BaseModel):
     status: str  # "complete" or "failed"
@@ -518,6 +644,9 @@ class N8NWebhookPayload(BaseModel):
     render_id: Optional[str] = None
     snapshot_url: Optional[str] = None
     error_message: Optional[str] = None
+    # Boss Talkies returns these so we can skip re-cloning on the next run.
+    user_assets: Optional[BossTalkiesAssets] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 @api_router.post("/webhook/n8n/{generation_id}")
@@ -529,22 +658,59 @@ async def n8n_webhook_callback(generation_id: str, payload: N8NWebhookPayload):
         raise HTTPException(status_code=404, detail="Generation not found")
     
     if payload.status == "complete" and payload.video_url:
+        update_doc: Dict[str, Any] = {
+            "status": "completed",
+            "progress": 100,
+            "output_url": payload.video_url,
+            "thumbnail_url": payload.snapshot_url,
+            "render_id": payload.render_id,
+        }
+        if payload.metadata:
+            update_doc["pipeline_metadata"] = payload.metadata
+        if payload.user_assets:
+            update_doc["user_assets"] = payload.user_assets.dict(exclude_none=True)
+
         await db.generations.update_one(
             {"generation_id": generation_id},
-            {"$set": {
-                "status": "completed",
-                "progress": 100,
-                "output_url": payload.video_url,
-                "thumbnail_url": payload.snapshot_url,
-                "render_id": payload.render_id
-            }}
+            {"$set": update_doc}
         )
+
+        # Boss Talkies: persist the cloned voice + reusable asset URLs on the
+        # user record so their next generation can skip the voice-cloning step.
+        if gen.get("template_id") == "boss_talkies" and payload.user_assets:
+            assets = payload.user_assets
+            user_update: Dict[str, Any] = {}
+            if assets.cloned_voice_id:
+                user_update["boss_talkies_voice_id"] = assets.cloned_voice_id
+            if assets.audio_sample_url:
+                user_update["boss_talkies_audio_sample_url"] = assets.audio_sample_url
+            if assets.logo_url:
+                user_update["boss_talkies_logo_url"] = assets.logo_url
+            if assets.video_url:
+                user_update["boss_talkies_video_url"] = assets.video_url
+            if user_update:
+                user_update["boss_talkies_updated_at"] = datetime.now(timezone.utc).isoformat()
+                await db.users.update_one(
+                    {"user_id": gen["user_id"]},
+                    {"$set": user_update}
+                )
+                logger.info(f"Saved Boss Talkies voice/assets on user {gen['user_id']}: {list(user_update.keys())}")
         
-        # Send completion notification to Slack
+        # Send completion notification via email
         user = await db.users.find_one({"user_id": gen["user_id"]}, {"_id": 0})
         if user:
-            await send_slack_notification(
-                text=f":white_check_mark: Video ready for *{user['email']}* (generation `{generation_id}`) — {payload.video_url}"
+            await send_ops_email(
+                subject=f"✓ Video ready — {user['email']}",
+                html=_email_shell(
+                    "Video render complete",
+                    "<table cellpadding='0' cellspacing='0' border='0' width='100%'>"
+                    + _email_row("User", user["email"])
+                    + _email_row("Generation", f"<code>{generation_id}</code>")
+                    + _email_row("Output", f'<a href="{payload.video_url}">{payload.video_url}</a>')
+                    + "</table>"
+                ),
+                text_preview=f"Video ready for {user['email']} — {payload.video_url}",
+                reply_to=user["email"],
             )
     else:
         await db.generations.update_one(
@@ -582,6 +748,154 @@ async def get_sample_videos():
     """Get sample videos for landing page"""
     return SAMPLE_VIDEOS
 
+
+# ============ TEMPLATE REQUEST ("Request This" / Done-For-You intake) ============
+
+class TemplateRequestPayload(BaseModel):
+    template_id: str
+    template_label: Optional[str] = ""
+    name: str
+    email: str
+    brand: Optional[str] = ""
+    brief: str
+    # Free-form context — surface (landing/templates), referrer, anything the
+    # frontend wants to ship along with the lead.
+    source: Optional[str] = "templates_page"
+    # Honeypot: real form clients leave this empty; naive bots fill every field.
+    # If non-empty we silently 200 so the bot logs a "delivered" and stops.
+    website: Optional[str] = ""
+
+@api_router.post("/template-requests")
+@limiter.limit("5/minute;20/hour")
+async def create_template_request(payload: TemplateRequestPayload, request: Request):
+    """Done-For-You lead intake: persist the request and send an ops email."""
+    # Honeypot: silently succeed so the bot moves on.
+    if (payload.website or "").strip():
+        logger.info(f"Honeypot triggered on /template-requests from IP {_rate_key(request)}")
+        return {"request_id": "hp_" + uuid.uuid4().hex[:10], "ok": True}
+
+    name = (payload.name or "").strip()
+    email = (payload.email or "").strip()
+    brief = (payload.brief or "").strip()
+    if not name or not email or not brief:
+        raise HTTPException(status_code=400, detail="name, email and brief are required")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid email")
+
+    # Best-effort: attach the logged-in user if a session is present, but the
+    # endpoint stays open so anonymous landing-page visitors can request too.
+    user = None
+    try:
+        user = await get_current_user(request)
+    except Exception:
+        pass
+
+    request_id = f"treq_{uuid.uuid4().hex[:12]}"
+    doc = {
+        "request_id": request_id,
+        "template_id": payload.template_id,
+        "template_label": payload.template_label or payload.template_id,
+        "name": name,
+        "email": email,
+        "brand": (payload.brand or "").strip(),
+        "brief": brief,
+        "source": payload.source or "templates_page",
+        "user_id": user.user_id if user else None,
+        "user_email": user.email if user else None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "new",
+    }
+    await db.template_requests.insert_one(doc)
+
+    # Fire ops email (best-effort — never blocks the response)
+    try:
+        brief_html = brief[:500].replace("\n", "<br>")
+        await send_ops_email(
+            subject=f"Done-For-You request: {doc['template_label']}",
+            html=_email_shell(
+                "New Done-For-You request",
+                "<table cellpadding='0' cellspacing='0' border='0' width='100%'>"
+                + _email_row("Template", f"{doc['template_label']} (<code>{doc['template_id']}</code>)")
+                + _email_row("From", f"{name} &lt;<a href='mailto:{email}'>{email}</a>&gt;")
+                + _email_row("Brand", doc["brand"] or "—")
+                + _email_row("Source", doc["source"])
+                + _email_row("Auth", "authed user" if user else "anonymous visitor")
+                + _email_row("Request ID", f"<code>{request_id}</code>")
+                + "</table>"
+                + f"<div style='margin-top:16px;padding:14px 16px;background:#faf9f6;border-left:3px solid #E63946;border-radius:6px;'><div style='color:#666;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;margin-bottom:8px;'>Brief</div><div style='color:#111;font-size:14px;line-height:1.5;'>{brief_html}</div></div>"
+            ),
+            text_preview=f"Done-For-You request from {name} <{email}> — {doc['template_label']}",
+            reply_to=email,
+        )
+    except Exception as e:
+        logger.error(f"Ops email notify on template request failed: {e}")
+
+    return {"request_id": request_id, "ok": True}
+
+
+# ─── Admin inbox: list + update template requests ───
+
+async def _require_admin(request: Request) -> User:
+    user = await require_auth(request)
+    if user.email not in ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Admin only")
+    return user
+
+@api_router.get("/admin/template-requests")
+async def list_template_requests(request: Request, status: Optional[str] = None, limit: int = 200):
+    """Admin: list every Done-For-You lead, optionally filtered by status."""
+    await _require_admin(request)
+    q: dict = {}
+    if status and status != "all":
+        q["status"] = status
+    docs = await db.template_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 500))
+    # status counts for the filter bar
+    pipeline = [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]
+    counts_raw = await db.template_requests.aggregate(pipeline).to_list(50)
+    counts = {row["_id"]: row["n"] for row in counts_raw if row.get("_id")}
+    total = sum(counts.values())
+    return {"items": docs, "counts": counts, "total": total}
+
+class UpdateTemplateRequestPayload(BaseModel):
+    status: Optional[str] = None  # new | replied | closed
+    internal_note: Optional[str] = None
+
+@api_router.put("/admin/template-requests/{request_id}")
+async def update_template_request(request_id: str, payload: UpdateTemplateRequestPayload, request: Request):
+    """Admin: update a lead's status or internal note."""
+    user = await _require_admin(request)
+    existing = await db.template_requests.find_one({"request_id": request_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Not found")
+    updates: dict = {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.email}
+    if payload.status is not None:
+        if payload.status not in ("new", "replied", "closed"):
+            raise HTTPException(status_code=400, detail="status must be one of new|replied|closed")
+        updates["status"] = payload.status
+    if payload.internal_note is not None:
+        updates["internal_note"] = payload.internal_note.strip()
+    await db.template_requests.update_one({"request_id": request_id}, {"$set": updates})
+    return await db.template_requests.find_one({"request_id": request_id}, {"_id": 0})
+
+
+@api_router.get("/me/boss-talkies-profile")
+async def boss_talkies_profile(request: Request):
+    """Returns whether the logged-in user has a saved Boss Talkies voice/assets.
+
+    Drives the "Reuse my cloned voice" affordance on the form so returning
+    users can skip uploading a voice sample.
+    """
+    user = await require_auth(request)
+    row = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return {
+        "has_voice": bool((row or {}).get("boss_talkies_voice_id")),
+        "voice_id": (row or {}).get("boss_talkies_voice_id"),
+        "audio_sample_url": (row or {}).get("boss_talkies_audio_sample_url"),
+        "logo_url": (row or {}).get("boss_talkies_logo_url"),
+        "last_video_url": (row or {}).get("boss_talkies_video_url"),
+    }
+
+
 # ============ GENERATION ROUTES ============
 
 @api_router.post("/generations")
@@ -608,6 +922,34 @@ async def create_generation(
         raise HTTPException(status_code=400, detail="Template not available yet")
 
     cost = int(template.get("credits_cost", 1000))
+
+    # ── Boss Talkies — tiered pricing by video length ──
+    # The form uploads a portrait MP4 (30–60s) and reads its duration via
+    # `<video>.duration` in the browser; we charge ≤30s = 1,500cr,
+    # 30s < d ≤ 60s = 3,000cr. Reject lengths outside the supported range
+    # so users can't submit a 5-minute file and get the cheap rate.
+    if gen_request.template_id == "boss_talkies":
+        dur = gen_request.input_data.get("video_duration") if gen_request.input_data else None
+        if dur is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Video duration missing — please re-upload the talking-head video."
+            )
+        try:
+            dur_f = float(dur)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid video_duration.")
+        if dur_f < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Video is too short. Boss Talkies needs at least 5 seconds of footage."
+            )
+        if dur_f > 65:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Video is {int(dur_f)}s — Boss Talkies caps at 60 seconds. Trim and re-upload."
+            )
+        cost = 1500 if dur_f <= 30 else 3000
 
     # Check credits (admins bypass)
     is_admin = user.email in ADMIN_EMAILS
@@ -894,7 +1236,7 @@ async def _run_ai_check(system_prompt: str, user_prompt: str, filepath: str) -> 
         image_b64 = base64.b64encode(image_bytes).decode("utf-8")
 
         chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
+            api_key=LLM_API_KEY,
             session_id=f"quality_check_{uuid.uuid4().hex[:8]}",
             system_message=system_prompt
         ).with_model("openai", "gpt-4o-mini")
@@ -950,6 +1292,49 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=422, detail=f"Image rejected: {quality_result['reason']}")
 
     return {"url": _build_file_url(request, filename), "filename": filename}
+
+
+# Boss Talkies needs raw uploads (logo, video, audio) — no AI quality check, larger size cap.
+@api_router.post("/upload/media")
+async def upload_media(request: Request, file: UploadFile = File(...), kind: str = "image"):
+    """Generic uploader for Boss Talkies form fields.
+
+    `kind` controls validation:
+      - image: 10 MB cap, image/* mimetype
+      - video: 100 MB cap, video/mp4 only (portrait 9:16 enforced client-side)
+      - audio: 25 MB cap, audio/* mimetype
+    """
+    user = await require_auth(request)  # gate the endpoint behind auth
+
+    if kind == "image":
+        allowed = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/svg+xml"}
+        max_mb = 10
+    elif kind == "video":
+        allowed = {"video/mp4", "video/quicktime"}
+        max_mb = 100
+    elif kind == "audio":
+        allowed = {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/ogg", "audio/m4a", "audio/x-m4a", "audio/webm"}
+        max_mb = 25
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown upload kind: {kind}")
+
+    if file.content_type not in allowed:
+        raise HTTPException(status_code=400, detail=f"Invalid {kind} mimetype: {file.content_type}")
+
+    contents = await file.read()
+    if len(contents) > max_mb * 1024 * 1024:
+        raise HTTPException(status_code=400, detail=f"File too large. Max {max_mb} MB.")
+
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else (
+        "mp4" if kind == "video" else "mp3" if kind == "audio" else "jpg"
+    )
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    filepath = UPLOADS_DIR / filename
+    with open(filepath, "wb") as buffer:
+        buffer.write(contents)
+
+    return {"url": _build_file_url(request, filename), "filename": filename, "kind": kind, "user_id": user.user_id}
+
 
 @api_router.get("/uploads/{filename}")
 async def get_upload(filename: str):
@@ -1106,14 +1491,26 @@ async def root():
 async def health():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
-# ============ SLACK NOTIFICATIONS ============
-
-SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "")
+# ============ OPS EMAIL NOTIFICATIONS ============
 
 @api_router.post("/notify")
+@limiter.limit("5/minute;20/hour")
 async def send_notification(request: Request):
-    """Send notification to Slack for contact forms, support requests, admin messages"""
+    """Route contact-form / support / admin / API-request / agency-request
+    submissions to the ops inbox via email, and persist a copy in DB.
+
+    Rate limits: 5/min + 20/hour per IP. Also enforces a honeypot field
+    (`website`) — real form clients leave it empty; naive bots fill every
+    field. Non-empty means silently accept-drop (return 200 so the bot
+    stops retrying).
+    """
     body = await request.json()
+
+    # Honeypot: silently succeed so the bot logs a "delivered" and moves on.
+    if (body.get("website") or "").strip():
+        logger.info(f"Honeypot triggered on /notify from IP {_rate_key(request)}")
+        return {"sent": True}
+
     email = body.get("email", "unknown")
     message = body.get("message", "")
     msg_type = body.get("type", "contact")
@@ -1121,32 +1518,25 @@ async def send_notification(request: Request):
     subject = body.get("subject", "")
     ts = datetime.now(timezone.utc).isoformat()
 
-    # Build Slack message
-    type_emoji = {"contact": "envelope", "support": "sos", "admin": "shield", "api_request": "key", "agency_request": "office"}.get(msg_type, "bell")
-    slack_payload = {
-        "text": f":{type_emoji}: *New {msg_type.replace('_', ' ').title()} Message*",
-        "blocks": [
-            {"type": "header", "text": {"type": "plain_text", "text": f"New {msg_type.replace('_', ' ').title()} Message"}},
-            {"type": "section", "fields": [
-                {"type": "mrkdwn", "text": f"*From:*\n{name or 'N/A'} ({email})"},
-                {"type": "mrkdwn", "text": f"*Type:*\n{msg_type}"},
-            ]},
-            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Subject:*\n{subject or 'N/A'}"}},
-            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Message:*\n{message[:1500]}"}},
-            {"type": "context", "elements": [{"type": "mrkdwn", "text": f"Timestamp: {ts}"}]},
-        ]
-    }
+    pretty_type = msg_type.replace("_", " ").title()
+    message_html = (message or "").replace("\n", "<br>")
 
-    if SLACK_WEBHOOK_URL:
-        try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.post(SLACK_WEBHOOK_URL, json=slack_payload, timeout=10)
-                if resp.status_code != 200:
-                    logging.error(f"Slack webhook failed: {resp.status_code} {resp.text}")
-        except Exception as e:
-            logging.error(f"Slack notification error: {e}")
+    await send_ops_email(
+        subject=f"[{pretty_type}] {subject or 'New message'} — {email}",
+        html=_email_shell(
+            f"New {pretty_type} message",
+            "<table cellpadding='0' cellspacing='0' border='0' width='100%'>"
+            + _email_row("From", f"{name or 'N/A'} &lt;<a href='mailto:{email}'>{email}</a>&gt;")
+            + _email_row("Type", msg_type)
+            + _email_row("Subject", subject or "—")
+            + "</table>"
+            + f"<div style='margin-top:16px;padding:14px 16px;background:#faf9f6;border-left:3px solid #E63946;border-radius:6px;'><div style='color:#666;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;margin-bottom:8px;'>Message</div><div style='color:#111;font-size:14px;line-height:1.5;'>{message_html[:5000]}</div></div>"
+        ),
+        text_preview=f"{pretty_type} from {name} <{email}>: {subject or message[:100]}",
+        reply_to=email if email and "@" in email else None,
+    )
 
-    # Also store in DB
+    # Persist a copy for the admin inbox regardless of email delivery
     await db.notifications.insert_one({
         "notification_id": uuid.uuid4().hex[:12],
         "email": email, "name": name, "subject": subject,
@@ -1157,7 +1547,7 @@ async def send_notification(request: Request):
     return {"sent": True}
 
 
-# ============ ADMIN — DAILY SLACK DIGEST ============
+# ============ ADMIN — DAILY OPS DIGEST (email) ============
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")  # optional; if set, required as ?token=
 
@@ -1206,44 +1596,47 @@ async def _daily_summary_payload():
     }
 
 
-def _digest_to_slack_blocks(d):
+def _digest_to_email_html(d):
+    """Compose a table-based HTML digest for maximum client support."""
     m = d["metrics"]
-    return [
-        {"type": "header", "text": {"type": "plain_text", "text": f"TheBestCut — Daily Digest · {d['label']}"}},
-        {"type": "section", "fields": [
-            {"type": "mrkdwn", "text": f"*Scripts*\n{m['scripts']}"},
-            {"type": "mrkdwn", "text": f"*Characters*\n{m['characters']}"},
-            {"type": "mrkdwn", "text": f"*Storyboards*\n{m['storyboards']}"},
-            {"type": "mrkdwn", "text": f"*Moodboards*\n{m['moodboards']}"},
-        ]},
-        {"type": "section", "fields": [
-            {"type": "mrkdwn", "text": f"*Video renders*\n{m['video_renders_done']} ✓ / {m['video_renders_failed']} ✗ ({m['video_renders_total']} total)"},
-            {"type": "mrkdwn", "text": f"*New users*\n{m['new_users']}"},
-            {"type": "mrkdwn", "text": f"*Paid orders*\n{m['paid_orders']}"},
-            {"type": "mrkdwn", "text": f"*Revenue*\n₹{m['revenue_inr']:,}"},
-        ]},
-        {"type": "context", "elements": [{"type": "mrkdwn", "text": "Window: yesterday 00:00–24:00 IST"}]},
-    ]
+    def cell(label, value):
+        return (
+            f'<td style="padding:12px 8px;text-align:center;border:1px solid #eee;background:#fafafa;">'
+            f'<div style="font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.06em;">{label}</div>'
+            f'<div style="font-size:22px;font-weight:700;color:#141414;margin-top:4px;">{value}</div>'
+            f'</td>'
+        )
+    grid = (
+        "<table cellpadding='0' cellspacing='0' border='0' width='100%' style='border-collapse:collapse;'>"
+        f"<tr>{cell('Scripts', m['scripts'])}{cell('Characters', m['characters'])}{cell('Storyboards', m['storyboards'])}{cell('Moodboards', m['moodboards'])}</tr>"
+        f"<tr>{cell('Renders ✓', m['video_renders_done'])}{cell('Renders ✗', m['video_renders_failed'])}{cell('Users', m['new_users'])}{cell('Orders', m['paid_orders'])}</tr>"
+        f"<tr><td colspan='4' style='padding:14px 8px;text-align:center;border:1px solid #eee;background:#141414;color:#ffffff;'><div style='font-size:11px;color:#E63946;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;'>Revenue</div><div style='font-size:28px;font-weight:800;margin-top:4px;'>₹{m['revenue_inr']:,}</div></td></tr>"
+        "</table>"
+        "<p style='color:#999;font-size:12px;margin-top:16px;'>Window: yesterday 00:00–24:00 IST</p>"
+    )
+    return _email_shell(f"Daily digest · {d['label']}", grid)
 
 
-@api_router.post("/admin/slack-summary")
-async def post_slack_summary(request: Request):
-    """Compute yesterday's metrics and post to Slack. Optionally protected by ?token=ADMIN_TOKEN."""
+@api_router.post("/admin/daily-summary")
+async def post_daily_summary(request: Request):
+    """Compute yesterday's metrics and email the digest. Optionally protected by ?token=ADMIN_TOKEN."""
     if ADMIN_TOKEN:
         token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
         if token != ADMIN_TOKEN:
             raise HTTPException(status_code=401, detail="Bad admin token")
 
     digest = await _daily_summary_payload()
-    blocks = _digest_to_slack_blocks(digest)
-    text = f"TheBestCut Daily Digest · {digest['label']}"
-    await send_slack_notification(text=text, blocks=blocks)
+    await send_ops_email(
+        subject=f"TheBestCut Daily Digest · {digest['label']}",
+        html=_digest_to_email_html(digest),
+        text_preview=f"TheBestCut Daily Digest · {digest['label']}",
+    )
     return {"posted": True, "digest": digest}
 
 
-@api_router.get("/admin/slack-summary/preview")
-async def preview_slack_summary(request: Request):
-    """Returns the digest JSON without posting to Slack — handy to verify."""
+@api_router.get("/admin/daily-summary/preview")
+async def preview_daily_summary(request: Request):
+    """Returns the digest JSON without sending — handy to verify."""
     if ADMIN_TOKEN:
         token = request.query_params.get("token") or request.headers.get("x-admin-token", "")
         if token != ADMIN_TOKEN:
@@ -1265,11 +1658,12 @@ async def _digest_scheduler():
             await asyncio.sleep(sleep_s)
             try:
                 digest = await _daily_summary_payload()
-                await send_slack_notification(
-                    text=f"TheBestCut Daily Digest · {digest['label']}",
-                    blocks=_digest_to_slack_blocks(digest),
+                await send_ops_email(
+                    subject=f"TheBestCut Daily Digest · {digest['label']}",
+                    html=_digest_to_email_html(digest),
+                    text_preview=f"TheBestCut Daily Digest · {digest['label']}",
                 )
-                logger.info("Daily Slack digest posted")
+                logger.info("Daily digest email sent")
             except Exception as e:
                 logger.error(f"Daily digest failed: {e}")
         except asyncio.CancelledError:

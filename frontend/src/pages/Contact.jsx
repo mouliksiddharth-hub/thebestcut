@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Mail, Send, CheckCircle, Loader } from "lucide-react";
+import { Mail, Send, CheckCircle, Loader } from "lucide-react";
 import { useAuth, api } from "../App";
+import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
 
 export default function Contact() {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
@@ -13,7 +14,10 @@ export default function Contact() {
     name: user?.name || "",
     email: user?.email || "",
     subject: "",
-    message: ""
+    message: "",
+    // Honeypot — real users leave this empty; naive bots fill every field.
+    // See the hidden <input name="website"> at the bottom of the form.
+    website: "",
   });
 
   const handleSubmit = async (e) => {
@@ -27,28 +31,30 @@ export default function Contact() {
         subject: formData.subject,
         message: formData.message,
         type: "contact",
+        website: formData.website,
       });
       setSent(true);
     } catch (err) {
-      setError("Failed to send. Please email support@thebestcut.com directly.");
+      // Rate limit? Surface the friendly server message.
+      if (err?.response?.status === 429) {
+        setError(err.response.data?.detail || "Too many submissions — please wait a minute and try again.");
+      } else {
+        setError("Failed to send. Please email support@thebestcut.com directly.");
+      }
     } finally { setSending(false); }
   };
 
   return (
     <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-b border-black/[0.06]">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button onClick={() => navigate(-1)} className="p-2 rounded-lg hover:bg-black/[0.04]" data-testid="back-btn">
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="flex items-center gap-2">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
-            <span className="text-sm font-bold">The Best Cut</span>
-          </div>
-        </div>
-      </header>
+      <SEO
+        title="Contact — talk to the team"
+        description="Questions about pricing, partnerships, or custom ad pipelines? Drop us a line and we'll get back within 24 hours."
+        path="/contact"
+        image="/og/contact.png"
+      />
+      <SiteNav />
 
-      <main className="pt-24 pb-20 px-6">
+      <main className="pt-28 pb-20 px-6">
         <div className="max-w-xl mx-auto">
           <div className="text-center mb-12">
             <h1 className="text-4xl font-black uppercase tracking-tight mb-4" style={{ letterSpacing: "-0.02em" }}>Get in Touch</h1>
@@ -76,7 +82,7 @@ export default function Contact() {
               </div>
               <h2 className="text-2xl font-bold mb-2">Message Sent!</h2>
               <p className="text-[#141414b2] mb-6">We typically respond within 24 hours.</p>
-              <button onClick={() => { setSent(false); setFormData({ name: user?.name || "", email: user?.email || "", subject: "", message: "" }); }} className="btn-secondary">
+              <button onClick={() => { setSent(false); setFormData({ name: user?.name || "", email: user?.email || "", subject: "", message: "", website: "" }); }} className="btn-secondary">
                 Send Another Message
               </button>
             </div>
@@ -105,6 +111,20 @@ export default function Contact() {
                   className="input-field resize-none" rows={5} placeholder="Tell us more..." required data-testid="contact-message" />
               </div>
               {error && <p className="text-sm text-[#E63946]">{error}</p>}
+              {/* Honeypot — hidden from users + accessibility tree, catches naive bots.
+                  Positioned off-screen (not display:none) so autofill still targets
+                  it but real users never see or tab to it. */}
+              <div style={{ position: "absolute", left: "-10000px", top: "auto", width: "1px", height: "1px", overflow: "hidden" }} aria-hidden="true">
+                <label>Website (leave blank)</label>
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={formData.website}
+                  onChange={(e) => setFormData(prev => ({ ...prev, website: e.target.value }))}
+                />
+              </div>
               <button type="submit" disabled={sending} className="btn-primary w-full py-3.5 flex items-center justify-center gap-2 disabled:opacity-50" data-testid="contact-submit">
                 {sending ? <><Loader className="w-4 h-4 animate-spin" /> Sending...</> : <><Send className="w-4 h-4" /> Send Message</>}
               </button>
@@ -112,6 +132,7 @@ export default function Contact() {
           )}
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

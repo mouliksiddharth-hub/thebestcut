@@ -17,7 +17,7 @@ import requests
 import os
 import tempfile
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://bestcut-continue.preview.emergentagent.com')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'http://localhost:8001')
 SESSION_TOKEN = "test_script_session_1775719117702"
 PROJECT_ID = "proj_test_script"
 

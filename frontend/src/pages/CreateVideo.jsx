@@ -390,7 +390,7 @@ export default function CreateVideo() {
             <h1 className="text-xl font-bold">{template?.name}</h1>
             <p className="text-sm text-[#141414b2]">
               Step {step} of {totalSteps}
-              {template?.duration_seconds ? ` · ~${template.duration_seconds}s output${template.duration_locked ? " (fixed)" : ""}` : ""}
+              {template?.duration_seconds ? ` · Up to ${template.duration_seconds} seconds` : ""}
               {template?.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
             </p>
           </div>
@@ -589,8 +589,7 @@ export default function CreateVideo() {
                 <div>
                   <p className="text-sm text-[#141414b2]">Output</p>
                   <p className="font-medium" data-testid="review-output-summary">
-                    {template?.duration_seconds ? `~${template.duration_seconds} seconds` : ""}
-                    {template?.duration_locked ? " (fixed length)" : ""}
+                    {template?.duration_seconds ? `Up to ${template.duration_seconds} seconds` : ""}
                     {template?.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
                   </p>
                 </div>

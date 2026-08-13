@@ -1,23 +1,51 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Lock, Volume2, VolumeX } from "lucide-react";
+import { Volume2, VolumeX } from "lucide-react";
 import { api } from "../App";
+import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
+import TemplateRequestModal from "../components/TemplateRequestModal";
+
+/**
+ * Group classification rules (matches Landing page):
+ *  - SELF-SERVE    → Brand Awareness only           (user generates themselves)
+ *  - DONE FOR YOU  → Skincare + Cinematic + Product Showcase (user requests, we deliver)
+ *  - COMING SOON   → any template with is_live=false (was "Agency Access Only")
+ *  - Generators (route set) → unlabeled, sit between DONE FOR YOU and COMING SOON
+ */
+const GROUPS = ["self_serve", "done_for_you", "tools", "coming_soon"];
+const GROUP_LABELS = {
+  self_serve: "Self-Serve",
+  done_for_you: "Done For You",
+  tools: "",
+  coming_soon: "Coming Soon",
+};
+const DONE_FOR_YOU_IDS = new Set(["ugc_with_product", "cinematic_promo"]);
+function classify(template) {
+  if (template.template_id === "ugc_without_product") return "self_serve";
+  if (template.category === "self_serve") return "self_serve";
+  if (template.category === "done_for_you" || DONE_FOR_YOU_IDS.has(template.template_id)) return "done_for_you";
+  if (template.route) return "tools";
+  if (template.is_live === false) return "coming_soon";
+  return "tools";
+}
 
 export default function Templates() {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mutedVideos, setMutedVideos] = useState({});
+  const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
   // Local video files - same as landing page
   const templateVideos = {
-    ugc_with_product: {
-      url: "/videos/with_product.mp4?v=6"
-    },
-    ugc_without_product: {
-      url: "/videos/without_product.mp4?v=6"
-    }
+    ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
+    ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+    boss_talkies: { url: "/videos/boss_talkies.mp4?v=2" },
+    cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=2" },
+    product_showcase: { url: "/videos/product_showcase.mp4?v=1" },
   };
 
   useEffect(() => {
@@ -56,6 +84,12 @@ export default function Templates() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
+        <SEO
+          title="Templates — Self-Serve, Done-For-You and more"
+          description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
+          path="/templates"
+          image="/og/templates.png"
+        />
         <div className="spinner"></div>
       </div>
     );
@@ -63,39 +97,53 @@ export default function Templates() {
 
   return (
     <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="fixed top-0 left-0 right-0 z-50 glass">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button 
-            onClick={() => navigate("/dashboard")}
-            className="p-2 rounded-lg hover:bg-black/[0.06] transition-colors"
-            data-testid="back-btn"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold">Select Template</h1>
-            <p className="text-sm text-[#141414b2]">Choose a style for your video ad</p>
-          </div>
-        </div>
-      </header>
+      <SEO
+        title="Templates — Self-Serve, Done-For-You and more"
+        description="Browse video ad templates. Self-serve Brand Awareness, Done-For-You Skincare + Cinematic Promo, plus a roadmap of formats arriving soon."
+        path="/templates"
+        image="/og/templates.png"
+      />
+      <SiteNav />
 
       <main className="pt-24 pb-10 px-6 max-w-7xl mx-auto">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold">Select a Template</h1>
+          <p className="text-sm text-[#141414b2] mt-1">Choose a style for your video ad</p>
+        </div>
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {templates.map((template, idx) => {
+          {(() => {
+            // Stable sort by group rank; keep API order within each group.
+            const groupRank = (t) => GROUPS.indexOf(classify(t));
+            const sorted = [...templates].sort((a, b) => groupRank(a) - groupRank(b));
+            // Track which group's first card we've already labeled
+            const seen = new Set();
+            return sorted.map((template, idx) => {
             const isLive = template.is_live;
             const videoData = templateVideos[template.template_id];
             const isMuted = mutedVideos[template.template_id] !== false;
-            const isGenerator = !!template.route;
             const hasTemplateImage = !videoData;
+            const group = classify(template);
+            const groupLabel = GROUP_LABELS[group];
+            const isFirstInGroup = groupLabel && !seen.has(group);
+            if (isFirstInGroup) seen.add(group);
+            const isRequestable = group === "done_for_you";
+            const isComingSoon = group === "coming_soon";
 
             return (
               <div 
                 key={template.template_id}
-                className="card overflow-hidden relative animate-fade-up"
-                style={{ animationDelay: `${idx * 0.1}s` }}
+                className="animate-fade-up"
+                style={{ animationDelay: `${idx * 0.05}s` }}
                 data-testid={`template-${template.template_id}`}
               >
+                {/* Group label slot — only the first card in each group renders text. Others keep height so cards align. */}
+                <p
+                  className="h-4 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#141414]/35"
+                  data-testid={isFirstInGroup ? `group-label-${group}` : undefined}
+                >
+                  {isFirstInGroup ? groupLabel : "\u00A0"}
+                </p>
+                <div className="card overflow-hidden relative">
                   <div className="aspect-[9/16] relative bg-[#f2f1ee] overflow-hidden">
                   {isLive && videoData ? (
                     <>
@@ -127,10 +175,12 @@ export default function Templates() {
                         loading="lazy"
                         style={{ filter: "blur(6px) brightness(0.9)", transform: "scale(1.1)" }} />
                       <div className="absolute inset-0 bg-white/30 flex items-center justify-center z-10">
-                        <div className="text-center">
-                          <Lock className="w-10 h-10 text-[#141414]/20 mx-auto mb-2" />
-                          <span className="text-[#141414]/50 font-semibold text-sm tracking-wide">Agency Access Only</span>
-                        </div>
+                        <span
+                          className="text-[11px] font-bold uppercase tracking-[0.14em] px-3.5 py-1.5 rounded-full bg-white/85 text-[#141414]/70 backdrop-blur-sm"
+                          data-testid={`coming-soon-badge-${template.template_id}`}
+                        >
+                          Coming Soon
+                        </span>
                       </div>
                     </div>
                   )}
@@ -140,47 +190,54 @@ export default function Templates() {
                 <div className="p-5 bg-[#f2f1ee]">
                   <div className="flex items-center gap-2 mb-2 flex-wrap">
                     <h3 className="text-lg font-bold">{template.name}</h3>
-                    {template.duration_locked && template.duration_seconds && (
-                      <span
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E63946]/10 text-[#E63946]"
-                        data-testid={`duration-badge-${template.template_id}`}
-                        title="This template renders at a fixed duration"
-                      >
-                        ~{template.duration_seconds}s · fixed
-                      </span>
-                    )}
                   </div>
                   <p className="text-[#141414b2] text-sm mb-2 line-clamp-2">{template.description}</p>
                   <p className="text-xs text-[#141414b2] mb-4">
                     Best for: {template.best_for}
-                    {template.duration_seconds
-                      ? ` · ~${template.duration_seconds}s output${template.duration_locked ? " (fixed)" : ""}`
-                      : " · Up to 15 seconds"}
+                    {` · Up to ${template.duration_seconds || 15} seconds`}
                     {template.credits_cost ? ` · ${template.credits_cost.toLocaleString()} credits` : ""}
                   </p>
 
                   {isLive ? (
                     <button
-                      onClick={() => navigate(template.route || `/create/${template.template_id}`)}
+                      onClick={() => {
+                        if (isRequestable) {
+                          setRequestModal({ templateId: template.template_id, templateLabel: template.name });
+                        } else {
+                          navigate(template.route || `/create/${template.template_id}`);
+                        }
+                      }}
                       className="btn-primary w-full text-sm py-3"
-                      data-testid={`use-${template.template_id}`}
+                      data-testid={isRequestable ? `request-${template.template_id}` : `use-${template.template_id}`}
                     >
-                      {isGenerator ? "Open Generator" : "Use This Template"}
+                      {isRequestable ? "Request This" : "Use This Template"}
                     </button>
                   ) : (
                     <button
                       disabled
                       className="btn-secondary w-full text-sm py-3 opacity-50 cursor-not-allowed"
+                      data-testid={`coming-soon-${template.template_id}`}
                     >
-                      Agency Access Only
+                      Coming Soon
                     </button>
                   )}
                 </div>
+                </div>
               </div>
             );
-          })}
+            });
+          })()}
         </div>
       </main>
+
+      <TemplateRequestModal
+        open={!!requestModal}
+        onClose={() => setRequestModal(null)}
+        templateId={requestModal?.templateId}
+        templateLabel={requestModal?.templateLabel}
+        source="templates_page"
+      />
+      <SiteFooter />
     </div>
   );
 }

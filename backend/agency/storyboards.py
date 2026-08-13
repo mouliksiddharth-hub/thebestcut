@@ -168,7 +168,7 @@ async def generate_storyboard(project_id: str, request: Request):
     await _charge_or_block(user, 'storyboard_generate')
     try:
         chat = LlmChat(
-            api_key=_s.EMERGENT_LLM_KEY,
+            api_key=_s.LLM_API_KEY,
             session_id=f"storyboard_gen_{uuid.uuid4().hex[:8]}",
             system_message="You are a creative director generating storyboards for video ads. Create scene-by-scene breakdowns with visual descriptions, dialogue, emotions, and timing."
         ).with_model("openai", "gpt-4o-mini")

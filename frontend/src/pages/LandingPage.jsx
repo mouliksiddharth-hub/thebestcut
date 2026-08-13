@@ -2,8 +2,12 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, useInView, AnimatePresence } from "framer-motion";
 import Marquee from "react-fast-marquee";
-import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, Menu, X, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
+import { ArrowRight, Sparkles, Film, Users, LayoutGrid, Lock, Volume2, VolumeX, Loader, ChevronRight, Check, Type, Palette, Clapperboard, Video, Calculator, BookOpen, Target, TrendingUp, Building2, ShoppingBag, Megaphone, Smartphone, Globe, Zap, DollarSign, BarChart3, ChevronDown } from "lucide-react";
 import { useAuth } from "../App";
+import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
+import SEO from "../components/SEO";
+import TemplateRequestModal from "../components/TemplateRequestModal";
 
 const MARQUEE_IMAGES = [
   "/marquee/dark1.png",
@@ -28,7 +32,9 @@ const LOCKED_TEMPLATES = [
 
 const templateVideos = {
   ugc_with_product: { url: "/videos/with_product.mp4?v=6" },
-  ugc_without_product: { url: "/videos/without_product.mp4?v=6" }
+  ugc_without_product: { url: "/videos/without_product.mp4?v=6" },
+  boss_talkies: { url: "/videos/boss_talkies.mp4?v=2" },
+  cinematic_promo: { url: "/videos/cinematic_promo.mp4?v=2" },
 };
 
 const EDIT_TABS = [
@@ -61,28 +67,6 @@ const EDIT_TABS = [
     image: "https://images.unsplash.com/photo-1764557175375-9e2bea91530e?w=700&h=500&fit=crop&q=80",
   },
 ];
-
-const NAV_MENUS = {
-  product: {
-    label: "Product",
-    items: [
-      { icon: Type, title: "Script Generator", desc: "AI-powered ad scripts in seconds", href: "/script-generator" },
-      { icon: Palette, title: "Character AI", desc: "Hyper-realistic brand characters", href: "/character-generator" },
-      { icon: Clapperboard, title: "Storyboard Maker", desc: "Visual storyboards from scripts", href: "/storyboard-maker" },
-      { icon: Film, title: "Video Templates", desc: "UGC, product ads & more", href: "/templates" },
-      { icon: Building2, title: "Agency Mode", desc: "Full production pipeline", href: "/agency" },
-    ]
-  },
-  resources: {
-    label: "Resources",
-    items: [
-      { icon: Calculator, title: "ROI Calculator", desc: "See your potential savings", href: "/roi-calculator" },
-      { icon: BookOpen, title: "How It Works", desc: "Our filmmaking pipeline", href: "/how-it-works" },
-      { icon: BarChart3, title: "Case Studies", desc: "Results from real brands", href: "/case-studies" },
-      { icon: Zap, title: "API & Integrations", desc: "Connect with your stack", href: "/integrations" },
-    ]
-  },
-};
 
 /* ─── HELPERS ─── */
 
@@ -323,57 +307,6 @@ function EditLikeYouThink({ onStart }) {
   );
 }
 
-/* ─── NAV DROPDOWN ─── */
-
-function NavDropdown({ menu }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button
-        className="flex items-center gap-1 text-sm text-[#141414b2] hover:text-[#141414] transition-colors py-2"
-        style={{ letterSpacing: "-0.4px" }}
-        data-testid={`nav-menu-${menu.label.toLowerCase().replace(/\s/g, "-")}`}
-      >
-        {menu.label}
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.97 }}
-            transition={{ duration: 0.15 }}
-            className="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-50"
-          >
-            <div className="bg-white rounded-2xl border border-black/[0.08] shadow-xl shadow-black/[0.06] p-2 min-w-[320px]">
-              {menu.items.map((item) => {
-                const Icon = item.icon;
-                const Tag = item.href ? "a" : "div";
-                return (
-                  <Tag
-                    key={item.title}
-                    href={item.href || undefined}
-                    className="flex items-start gap-3 p-3 rounded-xl hover:bg-[#f5f5f3] transition-colors cursor-pointer group"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-[#f2f1ee] group-hover:bg-white flex items-center justify-center flex-shrink-0 transition-colors">
-                      <Icon className="w-4 h-4 text-[#141414]/60" />
-                    </div>
-                    <div>
-                      <p className="text-[14px] font-semibold text-[#141414] leading-tight">{item.title}</p>
-                      <p className="text-[12px] text-[#141414]/50 mt-0.5" style={{ letterSpacing: "-0.3px" }}>{item.desc}</p>
-                    </div>
-                  </Tag>
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 /* ─── ROI CALCULATOR ─── */
 
 function ROICalculator() {
@@ -505,73 +438,103 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { user, login } = useAuth();
   const [prompt, setPrompt] = useState("");
-  const [mobileMenu, setMobileMenu] = useState(false);
-  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true });
-  const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true });
+  const [muted, setMuted] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true, actor_1: true, actor_2: true, actor_3: true, actor_4: true, actor_5: true });
+  const [loading, setLoading] = useState({ ugc_with_product: true, ugc_without_product: true, cinematic_promo: true });
+  // Defer ~50 MB of actor MP4s until the section scrolls into view — saves
+  // bandwidth + first-paint cost for visitors who bounce from the hero.
+  const [actorsVisible, setActorsVisible] = useState(false);
+
+  // Callback ref: when the actors <section> mounts, attach an IntersectionObserver.
+  // Using a callback ref instead of useEffect lets the lint rule
+  // `react-hooks/set-state-in-effect` rest easy — the setState here lives inside
+  // a DOM event (observer callback), not a synchronous effect body.
+  const actorsSectionRef = (node) => {
+    if (!node || actorsVisible) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setActorsVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setActorsVisible(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px", threshold: 0.1 },
+    );
+    obs.observe(node);
+  };
+  const [requestModal, setRequestModal] = useState(null); // { templateId, templateLabel } | null
   const videoRefs = useRef({});
 
   const handleStart = () => { if (user) navigate("/dashboard"); else login(); };
 
   const toggleMute = (id) => {
     const v = videoRefs.current[id];
-    if (v) { v.muted = !v.muted; setMuted(p => ({ ...p, [id]: v.muted })); }
+    if (!v) return;
+    const willUnmute = v.muted; // about to flip to playing-with-audio
+    if (willUnmute) {
+      // Enforce single-audio: mute every other tracked video first.
+      Object.entries(videoRefs.current).forEach(([otherId, el]) => {
+        if (otherId !== id && el && !el.muted) {
+          el.muted = true;
+        }
+      });
+      v.muted = false;
+      setMuted((p) => {
+        const next = {};
+        Object.keys(p).forEach((k) => { next[k] = true; });
+        next[id] = false;
+        return next;
+      });
+    } else {
+      v.muted = true;
+      setMuted((p) => ({ ...p, [id]: true }));
+    }
   };
 
   return (
     <div className="min-h-screen bg-white text-[#141414]" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <SEO
+        title="AI-powered ad video generation"
+        description="Generate scroll-stopping ad videos in minutes. AI scripts, hyper-realistic characters and shot-ready storyboards — built for brands, agencies and creators."
+        path="/"
+        image="/og/home.png"
+        jsonLd={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What is The Best Cut?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "The Best Cut is an AI-powered ad video platform that turns a brief into a finished ad — scripts, characters, storyboards and rendered video — in minutes."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How long does it take to make an ad?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Most ads render in 5–10 minutes. Done-For-You templates (Skincare, Cinematic) are delivered by our team within 24 hours of the request."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Do I keep commercial rights to the videos?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes — you own full commercial rights to every video, script, character and storyboard generated on the platform."
+              }
+            }
+          ]
+        }}
+      />
 
       {/* ─── NAV ─── */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-white border-b border-black/[0.06]">
-        <div className="max-w-[1400px] mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-8">
-            <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigate("/")}>
-              <img src="/logo-black.svg" alt="The Best Cut" className="w-8 h-8 object-contain" />
-              <span className="text-[16px] font-bold tracking-tight">The Best Cut</span>
-            </div>
-            <div className="hidden lg:flex items-center gap-1">
-              {Object.values(NAV_MENUS).map((menu) => (
-                <NavDropdown key={menu.label} menu={menu} />
-              ))}
-              <a href="/use-cases" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Use Cases</a>
-              <a href="/templates" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Templates</a>
-              <a href="/pricing" className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-3 py-2" style={{ letterSpacing: "-0.4px" }}>Pricing</a>
-            </div>
-          </div>
-          <div className="hidden lg:flex items-center gap-3">
-            <button onClick={handleStart} className="text-sm text-[#141414b2] hover:text-[#141414] transition-colors px-4 py-2" style={{ letterSpacing: "-0.4px" }}>
-              Log in
-            </button>
-            <button onClick={handleStart} className="text-sm bg-[#E63946] text-white px-5 py-2.5 rounded-full font-semibold hover:bg-[#d62f3c] transition-colors" data-testid="nav-start-btn" style={{ letterSpacing: "-0.4px" }}>
-              Start Creating
-            </button>
-          </div>
-          <button onClick={() => setMobileMenu(!mobileMenu)} className="lg:hidden text-[#141414]">
-            {mobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
-        {mobileMenu && (
-          <div className="lg:hidden bg-white border-t border-black/[0.06] px-6 py-5 space-y-4 max-h-[80vh] overflow-y-auto">
-            {Object.values(NAV_MENUS).map((menu) => (
-              <div key={menu.label}>
-                <p className="text-xs text-[#141414]/40 uppercase tracking-wider mb-2 font-semibold">{menu.label}</p>
-                {menu.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <a key={item.title} href={item.href || "#"} onClick={() => setMobileMenu(false)}
-                      className="flex items-center gap-3 py-2 text-[#141414b2] hover:text-[#141414]">
-                      <Icon className="w-4 h-4" />
-                      <span className="text-sm">{item.title}</span>
-                    </a>
-                  );
-                })}
-              </div>
-            ))}
-            <div className="pt-3 border-t border-black/[0.06]">
-              <button onClick={handleStart} className="w-full bg-[#E63946] text-white py-2.5 rounded-full font-semibold">Start Creating</button>
-            </div>
-          </div>
-        )}
-      </nav>
+      <SiteNav />
 
       {/* ─── HERO ─── */}
       <section className="relative min-h-screen flex flex-col items-center justify-center px-6 pt-24 pb-16 overflow-hidden bg-white">
@@ -642,12 +605,15 @@ export default function LandingPage() {
           <FadeIn delay={0.1}>
             <div className="relative">
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
-                {/* Live video templates */}
+                {/* ─── SELF-SERVE: Brand Awareness + Boss Talkies (live, user generates themselves) ─── */}
                 {[
-                  { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
                   { id: "ugc_without_product", label: "Brand Awareness", desc: "Platforms, apps" },
-                ].map((t) => (
+                  { id: "boss_talkies", label: "Boss Talkies", desc: "Founders, execs, talking-heads" },
+                ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-self-serve-${t.id}`}>
+                      {idx === 0 ? "Self-Serve" : ""}
+                    </p>
                     <div className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]">
                       {loading[t.id] && (
                         <div className="absolute inset-0 flex items-center justify-center z-10 bg-black">
@@ -664,11 +630,12 @@ export default function LandingPage() {
                       <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
                         <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center gap-2">
                           <button onClick={() => toggleMute(t.id)}
-                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg border-0"
+                            aria-label={muted[t.id] ? "Unmute video" : "Mute video"}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/75 backdrop-blur-md border-0 transition-colors"
                             data-testid={`mute-${t.id}`}>
-                            {muted[t.id] ? "Unmute" : "Mute"}
+                            {muted[t.id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                           </button>
-                          <button onClick={handleStart}
+                          <button onClick={() => user ? navigate(`/create/${t.id}`) : login(`/create/${t.id}`)}
                             className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
                             data-testid={`try-${t.id}`}>
                             Generate
@@ -681,27 +648,41 @@ export default function LandingPage() {
                   </div>
                 ))}
 
-                {/* Agency-only templates — blurred with lock */}
+                {/* ─── DONE FOR YOU: Skincare + Cinematic (CTA: "Request This") ─── */}
                 {[
-                  { id: "testimonial_reel", label: "Testimonial Reel", desc: "Social proof ads" },
+                  { id: "ugc_with_product", label: "Skincare Product Promo", desc: "E-commerce, D2C" },
                   { id: "cinematic_promo", label: "Cinematic Promo", desc: "High-end brand film" },
-                  { id: "product_showcase", label: "Product Showcase", desc: "Hero product shots" },
-                  { id: "comparison_ad", label: "Comparison Ad", desc: "Before vs after" },
-                  { id: "tutorial_style", label: "Tutorial Style", desc: "How-to content" },
-                  { id: "brand_story", label: "Brand Story", desc: "Origin narrative" },
-                  { id: "app_demo_walk", label: "App Demo Walk", desc: "Feature highlights" },
-                  { id: "event_teaser", label: "Event Teaser", desc: "Launch & hype" },
-                ].map((t) => (
+                ].map((t, idx) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
-                    <div className="group relative rounded-xl overflow-hidden aspect-[9/16]">
-                      <img src={`/templates/${t.id}.png`} alt={t.label}
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-done-for-you-${t.id}`}>
+                      {idx === 0 ? "Done For You" : ""}
+                    </p>
+                    <div className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]">
+                      {loading[t.id] && (
+                        <div className="absolute inset-0 flex items-center justify-center z-10 bg-black">
+                          <Loader className="w-5 h-5 animate-spin text-white/40" />
+                        </div>
+                      )}
+                      <video
+                        ref={el => videoRefs.current[t.id] = el}
+                        src={templateVideos[t.id].url}
                         className="absolute inset-0 w-full h-full object-cover"
-                        loading="lazy"
-                        style={{ filter: "blur(6px) brightness(0.9)", transform: "scale(1.1)" }} />
-                      <div className="absolute inset-0 bg-white/30 flex items-center justify-center z-10">
-                        <div className="text-center">
-                          <Lock className="w-8 h-8 text-[#141414]/20 mx-auto mb-2" />
-                          <span className="text-[#141414]/50 font-semibold text-xs tracking-wide">Agency Access Only</span>
+                        autoPlay loop muted playsInline preload="auto"
+                        onLoadedData={() => setLoading(p => ({ ...p, [t.id]: false }))}
+                      />
+                      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                        <div className="absolute bottom-3 left-0 right-0 px-3 flex justify-center gap-2">
+                          <button onClick={() => toggleMute(t.id)}
+                            aria-label={muted[t.id] ? "Unmute video" : "Mute video"}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/75 backdrop-blur-md border-0 transition-colors"
+                            data-testid={`mute-${t.id}`}>
+                            {muted[t.id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                          </button>
+                          <button onClick={() => setRequestModal({ templateId: t.id, templateLabel: t.label })}
+                            className="px-4 py-2 rounded-full text-sm font-medium text-white/90 bg-white/15 hover:bg-[#1f1f1f]/90 backdrop-blur-lg"
+                            data-testid={`request-${t.id}`}>
+                            Request This
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -710,13 +691,44 @@ export default function LandingPage() {
                   </div>
                 ))}
 
-                {/* Generator templates — unlocked, at the end */}
+                {/* ─── COMING SOON: blurred preview tiles ─── */}
+                {[
+                  { id: "product_showcase", label: "Product Showcase", desc: "Hero product shots" },
+                  { id: "testimonial_reel", label: "Testimonial Reel", desc: "Social proof ads" },
+                  { id: "comparison_ad", label: "Comparison Ad", desc: "Before vs after" },
+                  { id: "tutorial_style", label: "Tutorial Style", desc: "How-to content" },
+                  { id: "brand_story", label: "Brand Story", desc: "Origin narrative" },
+                  { id: "app_demo_walk", label: "App Demo Walk", desc: "Feature highlights" },
+                  { id: "event_teaser", label: "Event Teaser", desc: "Launch & hype" },
+                ].map((t, idx) => (
+                  <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#141414]/35" data-testid={`group-label-coming-soon-${t.id}`}>
+                      {idx === 0 ? "Coming Soon" : ""}
+                    </p>
+                    <div className="group relative rounded-xl overflow-hidden aspect-[9/16]">
+                      <img src={`/templates/${t.id}.png`} alt={t.label}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        loading="lazy"
+                        style={{ filter: "blur(6px) brightness(0.9)", transform: "scale(1.1)" }} />
+                      <div className="absolute inset-0 bg-white/30 flex items-center justify-center z-10">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] px-3 py-1.5 rounded-full bg-white/85 text-[#141414]/70 backdrop-blur-sm" data-testid={`coming-soon-badge-${t.id}`}>
+                          Coming Soon
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[14px] font-semibold mt-2.5">{t.label}</p>
+                    <p className="text-[12px] text-[#141414]/50">{t.desc}</p>
+                  </div>
+                ))}
+
+                {/* Generator tools — unlabeled, sit at the end */}
                 {[
                   { id: "script_generator", label: "Script Generator", desc: "AI-powered ad scripts", route: "/script-generator" },
                   { id: "character_generator", label: "Character Generator", desc: "Hyper-realistic characters", route: "/character-generator" },
                   { id: "storyboard_maker", label: "Storyboard Maker", desc: "Script to visual panels", route: "/storyboard-maker" },
                 ].map((t) => (
                   <div key={t.id} className="flex-shrink-0 w-[260px] snap-center">
+                    <p className="h-4 mb-1.5" aria-hidden="true">&nbsp;</p>
                     <div className="group relative rounded-xl overflow-hidden aspect-[9/16] cursor-pointer"
                       onClick={() => navigate(t.route)}>
                       <img src={`/templates/${t.id}.png`} alt={t.label}
@@ -817,7 +829,7 @@ export default function LandingPage() {
                 The Filmmaking Pipeline
               </h2>
               <p className="text-[16px] sm:text-[18px] text-[#141414b2] max-w-2xl mx-auto leading-relaxed" style={{ letterSpacing: "-0.4px" }}>
-                We don't just generate videos. We apply the same rigorous filmmaking pipeline that agencies use —
+                We don&apos;t just generate videos. We apply the same rigorous filmmaking pipeline that agencies use —
                 scripting, casting, storyboarding — then accelerate it with AI.
               </p>
             </div>
@@ -875,6 +887,78 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ─── ANY FACE. ANY LANGUAGE. — actor library showcase ─── */}
+      <section ref={actorsSectionRef} className="py-24 px-6 bg-[#141414] text-white" data-testid="any-face-section">
+        <div className="max-w-[1400px] mx-auto">
+          <FadeIn>
+            <div className="text-center mb-10">
+              <h2
+                className="text-[48px] leading-[52px] sm:text-[60px] sm:leading-[68px] lg:text-[80px] lg:leading-[84px] font-black uppercase tracking-tight mb-4"
+                style={{ letterSpacing: "-0.02em" }}
+              >
+                Any Face. Any Language.
+              </h2>
+              <p
+                className="text-[16px] sm:text-[18px] text-white/70 max-w-2xl mx-auto leading-relaxed"
+                style={{ letterSpacing: "-0.4px" }}
+              >
+                Infinite cast. Infinite languages. Zero crew.
+              </p>
+            </div>
+          </FadeIn>
+
+          <FadeIn delay={0.1}>
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mb-12 text-[13px] sm:text-[14px] text-white/60" style={{ letterSpacing: "-0.3px" }}>
+              <span><span className="text-white font-semibold">5,000+</span> Voices</span>
+              <span className="text-white/20">·</span>
+              <span><span className="text-white font-semibold">32</span> Languages</span>
+              <span className="text-white/20">·</span>
+              <span><span className="text-white font-semibold">Unlimited</span> Characters</span>
+            </div>
+          </FadeIn>
+
+          <FadeIn delay={0.15}>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+              {[1, 2, 3, 4, 5].map((n) => {
+                const id = `actor_${n}`;
+                return (
+                  <div
+                    key={id}
+                    className="group relative rounded-xl overflow-hidden bg-black aspect-[9/16]"
+                    data-testid={`actor-card-${n}`}
+                  >
+                    {actorsVisible && (
+                      <video
+                        ref={(el) => (videoRefs.current[id] = el)}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedData={(e) => { e.target.play().catch(() => {}); }}
+                      >
+                        <source src={`/videos/actors/actor${n}.mp4`} type="video/mp4" />
+                      </video>
+                    )}
+                    {/* Subtle bottom gradient so the mute pill always has contrast */}
+                    <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-black/60 to-transparent pointer-events-none z-[1]" />
+                    <button
+                      onClick={() => toggleMute(id)}
+                      aria-label={muted[id] ? "Unmute actor video" : "Mute actor video"}
+                      className="absolute bottom-3 right-3 w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/55 hover:bg-black/80 backdrop-blur-md transition-colors z-10"
+                      data-testid={`actor-mute-${n}`}
+                    >
+                      {muted[id] ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </FadeIn>
+        </div>
+      </section>
+
       {/* ─── ROI CALCULATOR ─── */}
       <ROICalculator />
 
@@ -925,20 +1009,15 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FOOTER ─── */}
-      <footer className="border-t border-black/[0.06] py-12 px-6">
-        <div className="max-w-[1400px] mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <img src="/logo-black.svg" alt="The Best Cut" className="w-7 h-7 object-contain" />
-            <span className="text-sm font-bold tracking-tight">The Best Cut</span>
-          </div>
-          <p className="text-xs text-[#141414]/40">&copy; {new Date().getFullYear()} The Best Cut. All rights reserved.</p>
-          <div className="flex items-center gap-6">
-            <a href="/terms" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Terms</a>
-            <a href="/privacy" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Privacy</a>
-            <a href="/contact" className="text-xs text-[#141414]/40 hover:text-[#141414] transition-colors">Contact</a>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
+
+      <TemplateRequestModal
+        open={!!requestModal}
+        onClose={() => setRequestModal(null)}
+        templateId={requestModal?.templateId}
+        templateLabel={requestModal?.templateLabel}
+        source="landing_page"
+      />
     </div>
   );
 }
