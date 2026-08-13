@@ -1383,6 +1383,8 @@ async def upload_logo(request: Request, file: UploadFile = File(...)):
 import re
 
 
+import utils.transport
+import utils.session
 def _resolve_google_drive_url(url: str) -> str:
     """Convert Google Drive share links to direct download URLs."""
     # File link: https://drive.google.com/file/d/FILE_ID/view?...
